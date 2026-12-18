@@ -1,6 +1,7 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { isGuildPaused } from './botPauseService.js';
+import { isFeatureEnabled } from './guildFeatureService.js';
 import { exportGuildData } from './guildBackupService.js';
 
 let firestore = null;
@@ -45,7 +46,7 @@ export async function getGuildBackup(guildId, snapshotId) {
 export function startFirebaseBackups(client, intervalMs = 15 * 60 * 1000) {
   const run = async () => {
     for (const guild of client.guilds.cache.values()) {
-      if (isGuildPaused(guild.id)) continue;
+      if (isGuildPaused(guild.id) || !isFeatureEnabled(guild.id,'backups')) continue;
       await backupGuildToFirebase(guild.id).catch(error => console.error('[FIREBASE_BACKUP]', guild.id, error));
     }
   };

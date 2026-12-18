@@ -1,6 +1,10 @@
 import { buildAlmanacView } from './ui/almanac.js';
-import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder } from 'discord.js';
+import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, StringSelectMenuBuilder, AttachmentBuilder } from 'discord.js';
 import { isGuildPaused, setGuildPaused } from './services/botPauseService.js';
+import { guildFeatures, isFeatureEnabled, setGuildFeature } from './services/guildFeatureService.js';
+import { getServerSetup, getServerDiagnostics } from './services/serverSetupService.js';
+import { listGuildBackups } from './services/firebaseBackupService.js';
+import { exportGuildData } from './services/guildBackupService.js';
 import { query } from './database/db.js';
 import { reconcileVoiceActivity } from './services/activityLeaderboardService.js';
 import { balance, claim, castFish, addMoney, transfer, bankMove, leaderboard, fishPointsLeaderboard, rollFish, saveFish, fishInventory, fishAlmanac, fishCollection, cooldownRemaining } from './services/economyService.js';
@@ -56,7 +60,7 @@ const HELP_CATEGORIES = {
   start: {label:'Start here',description:'The essentials for every member.',body:'Welcome to Yachiyo’s Command Center.\n\nChoose a category below to see every command and a short explanation of how it works.\n\n**Yachiyo App Birthday:** <t:1785715200:D>\n**Created:** August 3, 2026\n\n`/report-bug` — Report a bug or error through Yachiyo’s official form.\n`/want-your-own-bot` — Contact Yachiyo’s creator about a custom Discord bot.\n\n♡ Some commands are limited to staff or administrators.'},
   community: {label:'Community',description:'Server information and member tools.',body:'**Community & Profiles**\n\n`/server-info` — View the Server Info hub and its interactive buttons.\n`/server-status` — View live server name, owner, members, roles, channels, and creation date.\n`/member-info [user]` — View a member’s join date, roles, and message count.\n`/roblox-user` / `/roblox-checkuser` — Save or view Roblox profiles.\n`/mlbb` / `/mlbb-checkuser` — Save or view Mobile Legends UIDs.\n`/hsr` / `/hsr-checkuser` — Save or view Honkai: Star Rail profiles.\n`/genshin` / `/genshin-checkuser` — Save or view Genshin public profiles.\n`/ping` — Check whether Yachiyo is online.\n`/help` — Reopen this command center.'},
   introductions: {label:'Introductions & Tickets',description:'Introduce yourself or contact staff.',body:'**Introductions & Tickets**\n\n`/introduction-template` — View the introduction template.\n`/introduction-panel` — Admin: refresh or edit the introduction panel.\n`/introduction-setup` — Admin: choose the introduction channel and reward role.\n`/ticket-setup` — Admin: set the ticket panel and category.\n`/ticket-role` — Admin: choose staff roles who can access tickets.\n\nUse the **Introduction** or ticket category button in the configured panel to begin.'},
-  server: {label:'Server panels',description:'Rulebook, server info, logs, and emojis.',body:'**Server Panels & Setup**\n\n`/rules-setup`, `/rules-panel`, `/rules-edit`, `/rules-banner` — Build and edit the Rule Book.\n`/server-info-setup`, `/server-info-edit`, `/server-info-banner` — Build and style Server Info.\n`/server-info-staff` — Add staff roles in display order.\n`/reaction-role panel` — Admin: create and edit role panels in one manager.\n`/server-info-recount` — Admin: count readable message history.\n`/refresh-panels` — Admin: update Server Info in place and check the other panels.\n`/recover-server` — Admin: rebuild saved settings by re-reading Yachiyo’s own panels.\n`/emoji-upload` — Admin: turn image attachments into server emojis.\n`/auto-react-setup`, `/auto-react-list`, `/auto-react-clear` — Add emoji reactions to every message in selected channels.\n`/logs`, `/logs-category` — Admin: choose audit-log destinations.'},
+  server: {label:'Server panels',description:'Rulebook, server info, logs, and emojis.',body:'**Server Panels & Setup**\n\n`/rules-setup`, `/rules-panel`, `/rules-edit`, `/rules-banner` — Build and edit the Rule Book.\n`/server-info-setup`, `/server-info-edit`, `/server-info-banner` — Build and style Server Info.\n`/server-info-staff` — Add staff roles in display order.\n`/reaction-role panel` — Admin: create and edit role panels in one manager.\n`/server-info-recount` — Admin: count readable message history.\n`/refresh-panels` — Admin: update Server Info in place and check the other panels.\n`/recover-server` — Admin: rebuild saved settings by re-reading Yachiyo’s own panels.\n`/emoji-upload` — Admin: turn image attachments into server emojis.\n`/auto-react-setup`, `/auto-react-list`, `/auto-react-clear` — Add emoji reactions to every message in selected channels.\n`/setup`, `/diagnose` — Admin: check setup and permissions.\n`/features status|set` — Admin: control leaderboards, welcome messages, and scheduled backups.\n`/backup status|export` — Admin: check the last backup or download server data.\n`/logs`, `/logs-category` — Admin: choose audit-log destinations.'},
   moderation: {label:'Moderation',description:'Warnings, filters, and channel controls.',body:'**Moderation Tools**\n\n`/warn`, `/warnings` — Staff: create or view moderation cases.\n`/kick`, `/ban`, `/unban` — Staff: manage server membership.\n`/timeout`, `/untimeout` — Staff: manage member timeouts.\n`/purge` — Staff: remove recent messages.\n`/lock`, `/unlock` — Staff: control the current channel.\n`/curse-setup`, `/curse`, `/curse-list` — Admin: manage the whole-word curse filter.\n`/spam-setup` — Admin: enable the server-wide 5-messages-per-second spam warnings.'},
   events: {label:'Giveaways and voice',description:'Giveaways, games, and voice tools.',body:'**Events, Games, and Voice**\n\n`/giveaway start` — Staff: create a giveaway with prize, duration, winners, channel, and required role.\n`/giveaway repick` — Staff: choose replacement winners randomly.\n`/quiz start` — Start a public Quiz Bee with rounds, difficulty, and topics.\n`/games` — Open the button-based games hub.\n`/guess-character` — Start a character guessing game.\n`/daily-question` — Post a daily conversation prompt.\n`/rate user` — Give a playful, non-serious community rating.\n`/leaderboard` — Switch between server-wide Chat and Voice rankings.\n`/leaderboard-reward-setup` — Admin: set roles awarded at 5,000 chat XP and 100 voice hours.\n`/announcement-reward add` — Admin: announce leaderboard, introduction, or server-shop role rewards.\n`/announcement-reward list|remove` — Admin: manage saved announcements.\n`/temp-vc-setup` — Admin: choose the Join to Create voice channel.\n`/my-voice` — Set a remembered room name/status, manage privacy, set a member limit, and control guest access.\n`/vc-join` — Admin: keep Yachiyo in a voice channel while she is online.'},
   economy: {label:'Server management',description:'Logs, panels, and configuration.',body:'**Server Management**\n\n`/logs`, `/logs-category` — Configure audit-log destinations.\n`/rules-setup`, `/rules-panel`, `/rules-edit`, `/rules-banner` — Manage the Rule Book.\n`/server-info-setup`, `/server-info-edit`, `/server-info-banner`, `/server-info-staff` — Manage Server Info.\n`/reaction-role panel` — Create and edit reaction-role panels.\n`/emoji-upload` — Create server emojis from images.'},
@@ -71,6 +75,16 @@ export const commands = [
   new SlashCommandBuilder().setName('ping').setDescription('Check whether Yachiyo is online.'),
   new SlashCommandBuilder().setName('help').setDescription('Open Yachiyo’s command center.'),
   new SlashCommandBuilder().setName('yachiyo').setDescription('Open the Yachiyo website dashboard.'),
+  new SlashCommandBuilder().setName('setup').setDescription('Admin: check Yachiyo setup in this server.').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setDMPermission(false),
+  new SlashCommandBuilder().setName('diagnose').setDescription('Admin: check Yachiyo connection and configured channel permissions.').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setDMPermission(false),
+  new SlashCommandBuilder().setName('features').setDescription('Admin: enable or disable Yachiyo features in this server.').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setDMPermission(false)
+    .addSubcommand(s=>s.setName('status').setDescription('Show feature switches.'))
+    .addSubcommand(s=>s.setName('set').setDescription('Change one feature without deleting saved data.')
+      .addStringOption(o=>o.setName('feature').setDescription('Feature to change').setRequired(true).addChoices({name:'Chat and voice leaderboards',value:'activity'},{name:'Welcome messages',value:'welcome'},{name:'Scheduled backups',value:'backups'}))
+      .addStringOption(o=>o.setName('state').setDescription('On or off').setRequired(true).addChoices({name:'On',value:'on'},{name:'Off',value:'off'}))),
+  new SlashCommandBuilder().setName('backup').setDescription('Admin: check the last backup or export this server’s data.').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setDMPermission(false)
+    .addSubcommand(s=>s.setName('status').setDescription('Show last successful Firebase backup.'))
+    .addSubcommand(s=>s.setName('export').setDescription('Download a current JSON copy of this server’s data.')),
   new SlashCommandBuilder().setName('report-bug').setDescription('Open Yachiyo’s bug and error report form.'),
   new SlashCommandBuilder().setName('want-your-own-bot').setDescription('Contact Yachiyo’s creator about getting your own bot.'),
   new SlashCommandBuilder().setName('quiz').setDescription('Start a public Quiz Bee game.').setDMPermission(false).addSubcommand(s=>s.setName('start').setDescription('Start a Quiz Bee.').addIntegerOption(o=>o.setName('rounds').setDescription('Number of rounds').setMinValue(1).setMaxValue(50).setRequired(false)).addStringOption(o=>o.setName('difficulty').setDescription('Question difficulty').addChoices({name:'Easy',value:'easy'},{name:'Normal',value:'normal'},{name:'Hard',value:'hard'},{name:'Mixed',value:'mixed'}).setRequired(false)).addStringOption(o=>o.setName('topic').setDescription('Topic, or random').setRequired(false))).addSubcommand(s=>s.setName('stop').setDescription('Stop the active Quiz Bee.')),
@@ -187,6 +201,41 @@ export const commands = [
 ].filter(c=>!['balance','daily','work','fish','economy-add','admin-abuse','pay','deposit','withdraw','level','fish-setup','fishinventory','fishalmanac','give','gamble','rob','fishprofile','fishleaderboard','server-shop','server-inventory','fishshop','fishrod','fishstatuseffects','fishdrink','fishmarket','fishaquarium','fishbattle','fishbattlepvp','bump-panel','bump-status'].includes(c.name)).map(c=>c.toJSON());
 export async function handleCommand(interaction) {
   const name=interaction.commandName;
+  if (['setup','diagnose','features','backup'].includes(name)) {
+    if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return interaction.reply({content:'Only server administrators can use this command.',ephemeral:true});
+    await interaction.deferReply({ephemeral:true});
+    if (name==='setup') {
+      const report=await getServerSetup(interaction.guild);
+      const lines=report.checks.map(check=>`${check.ready?'✓':'○'} **${check.name}** · ${check.ready?'Ready':`Use \`${check.command}\``}`);
+      return interaction.editReply({embeds:[yEmbed('☾ YACHIYO SETUP',`${report.paused?'VC-only mode is active.\n\n':''}${lines.join('\n')}\n\nRun \`/diagnose\` to check permissions and \`/features status\` to see what is enabled.`)]});
+    }
+    if (name==='diagnose') {
+      const report=await getServerDiagnostics(interaction.guild);
+      const lines=report.checks.map(check=>`${check.ok?'✓':'⚠'} **${check.name}** · ${check.ok?'OK':check.detail}`);
+      return interaction.editReply({embeds:[yEmbed('☾ YACHIYO DIAGNOSTICS',`${lines.join('\n')}\n\nFeature switches: ${Object.entries(report.features).map(([feature,on])=>`${feature} ${on?'on':'off'}`).join(' · ')}`)]});
+    }
+    if (name==='features') {
+      if (interaction.options.getSubcommand()==='set') {
+        const feature=interaction.options.getString('feature'), enabled=interaction.options.getString('state')==='on';
+        await setGuildFeature(interaction.guildId,feature,enabled);
+        if (feature==='activity' && !enabled) await reconcileVoiceActivity(interaction.guildId,[]);
+        if (feature==='activity' && enabled && !isGuildPaused(interaction.guildId)) {
+          const active=[...interaction.guild.voiceStates.cache.values()].filter(state=>state.channelId && !state.member?.user.bot).map(state=>state.id);
+          await reconcileVoiceActivity(interaction.guildId,active);
+        }
+      }
+      return interaction.editReply({embeds:[yEmbed('☾ YACHIYO FEATURES',Object.entries(guildFeatures(interaction.guildId)).map(([feature,on])=>`**${feature}** · ${on?'On':'Off'}`).join('\n')+'\n\nSaved data is kept when a feature is off. VC Join and Create VC stay available.')]});
+    }
+    if (interaction.options.getSubcommand()==='status') {
+      const latest=(await listGuildBackups(interaction.guildId))[0];
+      return interaction.editReply({embeds:[yEmbed('☾ BACKUP STATUS',latest?`Last successful backup: <t:${Math.floor(new Date(latest.exportedAt).getTime()/1000)}:F>\n**${latest.tableCount} tables** saved.\n\nUse \`/backup export\` to download a current copy.`:'No successful Firebase backup is recorded for this server. Use `/backup export` to save a current copy.')]});
+    }
+    const backup=await exportGuildData(interaction.guildId);
+    const file=Buffer.from(JSON.stringify(backup,null,2));
+    if (file.length>8_000_000) return interaction.editReply('This backup exceeds 8 MB. Download it from the Yachiyo website instead.');
+    return interaction.editReply({content:`Current server data exported: **${Object.keys(backup.tables).length} tables**. Keep this file private.`,files:[new AttachmentBuilder(file,{name:`yachiyo-${interaction.guildId}-${Date.now()}.json`})]});
+  }
+  if (!isFeatureEnabled(interaction.guildId,'activity') && ['leaderboard','leaderboard-reward-setup'].includes(name)) return interaction.reply({content:'Leaderboards are off in this server. An admin can use `/features set` to enable them.',ephemeral:true});
   if (name==='yachiyo-mode') {
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return interaction.reply({content:'Only server administrators can change Yachiyo’s mode.',ephemeral:true});
     const action=interaction.options.getString('action');
@@ -198,8 +247,10 @@ export async function handleCommand(interaction) {
       return interaction.editReply('Yachiyo is now in VC-only mode here. VC Join and Create VC remain active. Existing data is saved; leaderboard activity will not be recorded.');
     }
     await setGuildPaused(interaction.guildId,false);
-    const activeIds=[...interaction.guild.voiceStates.cache.values()].filter(state=>state.channelId && !state.member?.user.bot).map(state=>state.id);
-    await reconcileVoiceActivity(interaction.guildId,activeIds);
+    if (isFeatureEnabled(interaction.guildId,'activity')) {
+      const activeIds=[...interaction.guild.voiceStates.cache.values()].filter(state=>state.channelId && !state.member?.user.bot).map(state=>state.id);
+      await reconcileVoiceActivity(interaction.guildId,activeIds);
+    }
     return interaction.editReply('Yachiyo is active again. Saved data is ready to use.');
   }
   await ensureGuild(interaction.guildId);

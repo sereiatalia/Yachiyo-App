@@ -33,6 +33,7 @@ import { getAutoReacts } from './services/autoReactService.js';
 import { getTempVoiceSettings, saveTempVoicePanel, createTempVoiceChannel, getTempVoiceChannel, getTempVoiceForOwner, getTempVoicePreference, saveTempVoicePreference, addTempVoiceGuest, removeTempVoiceGuest, listTempVoiceGuests, deleteTempVoiceChannel } from './services/tempVoiceService.js';
 import { getSpamSettings, recordSpamWarning, resetSpamWarnings } from './services/spamService.js';
 import { isGuildPaused, loadPausedGuilds } from './services/botPauseService.js';
+import { isFeatureEnabled, guildFeatures, loadGuildFeatures } from './services/guildFeatureService.js';
 import { RETIRED_PANELS, getRetiredPanel, clearRetiredPanel } from './services/retiredPanelsService.js';
 import { getRobloxProfile, resolveRobloxUser } from './services/robloxService.js';
 import { getMlbbProfile } from './services/mlbbService.js';
@@ -54,9 +55,7 @@ const websiteRoot = join(fileURLToPath(new URL('.', import.meta.url)), '..', 'we
 const websiteTypes = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8' };
 const websiteServer = createServer(async (request, response) => {
   const route = request.url?.split('?')[0] ?? '/';
-  if (route.startsWith('/api/guilds/') && route.endsWith('/server-info')) {
-    const guildId = route.split('/')[3];
-  if (request.method === 'OPTIONS') return sendJson(response, 204, null);
+  if (route === '/api/auth/discord/token' && request.method === 'OPTIONS') return sendJson(response, 204, null);
   if (route === '/api/auth/discord/token' && request.method === 'POST') {
     try {
       if (!process.env.DISCORD_CLIENT_SECRET) return sendJson(response, 503, { error: 'Discord OAuth is not configured on the bot service.' });
@@ -74,6 +73,9 @@ const websiteServer = createServer(async (request, response) => {
       return sendJson(response, 200, payload);
     } catch (error) { console.error('[DISCORD_OAUTH]', error); return sendJson(response, 500, { error: 'Discord login could not be completed.' }); }
   }
+  if (route.startsWith('/api/guilds/') && route.endsWith('/server-info')) {
+    const guildId = route.split('/')[3];
+    if (request.method === 'OPTIONS') return sendJson(response, 204, null);
     try {
       const auth = await authorizeDashboardRequest(request, guildId);
       if (request.method === 'GET') return sendJson(response, 200, await getServerInfo(guildId));
@@ -220,7 +222,7 @@ const websiteServer = createServer(async (request, response) => {
       const guild = client.guilds.cache.get(guildId), me = guild.members.me;
       const required = ['ViewChannel','SendMessages','ReadMessageHistory','ManageChannels','ManageRoles','ModerateMembers','AddReactions'];
       const missingPermissions = required.filter(permission => !me?.permissions.has(PermissionFlagsBits[permission]));
-      return sendJson(response, 200, { checks: { yachiyoOnline: client.ws.status === 0, permissions: missingPermissions.length === 0, serverInfo: Boolean(settings.server_info_settings), rules: Boolean(settings.rules_settings), tickets: Boolean(settings.ticket_settings), introduction: Boolean(settings.introduction_settings), moderation: Boolean(settings.curse_settings || settings.spam_settings), backup: Boolean(latestBackup) }, missingPermissions, latestBackup, settings });
+      return sendJson(response, 200, { checks: { yachiyoOnline: client.ws.status === 0, permissions: missingPermissions.length === 0, serverInfo: Boolean(settings.server_info_settings), rules: Boolean(settings.rules_settings), tickets: Boolean(settings.ticket_settings), introduction: Boolean(settings.introduction_settings), moderation: Boolean(settings.curse_settings || settings.spam_settings), backup: Boolean(latestBackup) }, missingPermissions, latestBackup, features: guildFeatures(guildId), paused: isGuildPaused(guildId), settings });
     } catch (error) { console.error('[DASHBOARD_CHECKLIST]', error); return sendJson(response, error.statusCode || 500, { error: error.message || 'Could not load checklist.' }); }
   }
   if (route.startsWith('/api/guilds/') && route.endsWith('/commands')) {
@@ -627,12 +629,12 @@ async function syncGuildVoiceActivity(guild) {
 }
 
 const voiceActivityReconcileTimer=setInterval(()=>{
-  for(const guild of client.guilds.cache.values()) if(!isGuildPaused(guild.id)) syncGuildVoiceActivity(guild).catch(error=>console.error(`[VOICE_ACTIVITY_RECONCILE] ${guild.id}`,error));
+  for(const guild of client.guilds.cache.values()) if(!isGuildPaused(guild.id) && isFeatureEnabled(guild.id,'activity')) syncGuildVoiceActivity(guild).catch(error=>console.error(`[VOICE_ACTIVITY_RECONCILE] ${guild.id}`,error));
 },60_000);
 voiceActivityReconcileTimer.unref?.();
 
 async function grantEligibleActivityRewards(guild) {
-  if (isGuildPaused(guild.id)) return;
+  if (isGuildPaused(guild.id) || !isFeatureEnabled(guild.id,'activity')) return;
   const settings = await getActivityLeaderboardSettings(guild.id);
   if (!settings?.chat_reward_role_id && !settings?.voice_reward_role_id) return;
   const botMember = guild.members.me ?? await guild.members.fetch(client.user.id).catch(() => null);
@@ -740,7 +742,7 @@ const currentServerIds = client.guilds.cache.map(guild => guild.id);
   for (const guild of client.guilds.cache.values()) {
     if (!isGuildPaused(guild.id)) {
       client.emit('serverInfoPanelRefresh',guild.id);
-      await syncGuildVoiceActivity(guild).catch(error=>console.error(`[VOICE_ACTIVITY_RECONCILE] ${guild.id}`,error));
+      if (isFeatureEnabled(guild.id,'activity')) await syncGuildVoiceActivity(guild).catch(error=>console.error(`[VOICE_ACTIVITY_RECONCILE] ${guild.id}`,error));
     }
   }
 });
@@ -748,7 +750,7 @@ const disabledEconomyCommands = new Set(['balance','daily','work','fish','econom
 const registeredCommands = commands.filter(command => !disabledEconomyCommands.has(command.name));
 const configuredGuildIds = (process.env.DISCORD_GUILD_ID || '').split(',').map(id => id.trim()).filter(Boolean);
 client.on('voiceStateUpdate', async (oldState, newState) => {
-  if (!isGuildPaused(newState.guild.id) && !newState.member?.user.bot) {
+  if (!isGuildPaused(newState.guild.id) && isFeatureEnabled(newState.guild.id,'activity') && !newState.member?.user.bot) {
     if (!oldState.channelId && newState.channelId) await startVoiceActivity(newState.guild.id,newState.id).catch(console.error);
     if (oldState.channelId && !newState.channelId) {
       await stopVoiceActivity(newState.guild.id,newState.id).catch(console.error);
@@ -1235,7 +1237,7 @@ client.on('guildMemberAdd', m => {
   (async () => {
     const settings = (await query('SELECT audit_channels FROM guild_settings WHERE guild_id=$1', [m.guild.id])).rows[0] ?? {};
     const welcomeChannelId = settings.audit_channels?.welcome;
-    if (welcomeChannelId) {
+    if (welcomeChannelId && isFeatureEnabled(m.guild.id,'welcome')) {
       const channel = await m.guild.channels.fetch(welcomeChannelId).catch(() => null);
       if (channel?.isTextBased()) await channel.send({ content:`🌷 Welcome <@${m.id}>! We’re happy to have you here. ♡`, allowedMentions:{ users:[m.id] } }).catch(console.error);
     }
@@ -1365,10 +1367,11 @@ async function publishQuizRound(session) {
   await activateQuiz(session.id,round,session.panel_message_id,panel.id);
 }
 client.on('interactionCreate', async interaction => {
-  if (isGuildPaused(interaction.guildId) && !(interaction.isChatInputCommand() && ['yachiyo-mode','vc-join','temp-vc-setup','temp-vc-panel','my-voice','my-vc'].includes(interaction.commandName)) && !(interaction.isButton() && interaction.customId.startsWith('temp_vc_')) && !(interaction.isModalSubmit() && interaction.customId.startsWith('temp_vc_')) && !(interaction.isUserSelectMenu() && interaction.customId.startsWith('temp_vc_'))) {
+  if (isGuildPaused(interaction.guildId) && !(interaction.isChatInputCommand() && ['yachiyo-mode','vc-join','temp-vc-setup','temp-vc-panel','my-voice','my-vc','setup','diagnose','features','backup'].includes(interaction.commandName)) && !(interaction.isButton() && interaction.customId.startsWith('temp_vc_')) && !(interaction.isModalSubmit() && interaction.customId.startsWith('temp_vc_')) && !(interaction.isUserSelectMenu() && interaction.customId.startsWith('temp_vc_'))) {
     return interaction.reply({content:'Yachiyo is in VC-only mode here. An admin can use `/yachiyo-mode on` to restore all features.',ephemeral:true}).catch(error=>console.error('[PAUSED_INTERACTION]',error));
   }
   if (interaction.isButton() && interaction.customId.startsWith('activity_leaderboard:')) {
+    if (!isFeatureEnabled(interaction.guildId,'activity')) return interaction.reply({content:'Leaderboards are off in this server.',ephemeral:true});
     const type = interaction.customId.split(':').at(-1) === 'voice' ? 'voice' : 'chat';
     return interaction.update({ embeds:[await buildActivityLeaderboardEmbed(interaction.guildId,type,interaction.user.id)], components:activityLeaderboardButtons(type) });
   }
@@ -1933,7 +1936,7 @@ client.on('messageCreate', async message => {
   }
   if (message.author.bot) return;
   if (await checkRapidSpam(message)) return;
-  const chatXp=await addChatXp(message.guild.id,message.author.id).catch(error=>{console.error(error);return null;});
+  const chatXp=isFeatureEnabled(message.guild.id,'activity') ? await addChatXp(message.guild.id,message.author.id).catch(error=>{console.error(error);return null;}) : null;
   if(chatXp===5000) await grantEligibleActivityRewards(message.guild).catch(error=>console.error('[ACTIVITY_REWARDS]',error));
   await recordProfileMessage(message.guild.id,message.author.id).catch(console.error);
   const quizSession=await getActiveQuiz(message.guild.id,message.channelId).catch(()=>null);
@@ -2027,5 +2030,6 @@ client.on('messageCreate', async message => {
 client.on('error', error => console.error('[DISCORD]', error));
 
 await loadPausedGuilds();
+await loadGuildFeatures();
 client.login(process.env.DISCORD_TOKEN);
 
