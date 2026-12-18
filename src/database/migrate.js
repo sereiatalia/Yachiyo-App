@@ -1,8 +1,5 @@
 import 'dotenv/config';
-import pg from 'pg';
-
-const { Pool } = pg;
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false });
+import { db } from './db.js';
 
 const sql = `
 CREATE TABLE IF NOT EXISTS guild_settings (
@@ -364,5 +361,5 @@ CREATE TABLE IF NOT EXISTS quiz_rounds (
 
 `;
 
-try { await pool.query(sql); console.log('Yachiyo database migration complete.'); }
-finally { await pool.end(); }
+try { await db.query(sql); console.log('Yachiyo database migration complete.'); }
+finally { await db.end(); }
