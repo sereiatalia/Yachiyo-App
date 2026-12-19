@@ -1,4 +1,4 @@
-import {handlePza,ensurePzaEmojis} from './services/pzaRoles.js';
+import {handlePza,ensurePzaEmojis,PZA_TITLE,syncPzaReactions,safeRole} from './services/pzaRoles.js';
 import 'dotenv/config';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -1115,10 +1115,15 @@ async function restoreExistingReactionRoles(onlyGuildId = null, onlyMessageId = 
         if (!channel?.isTextBased()) continue;
         const message = await channel.messages.fetch(restored.message_id).catch(() => null);
         if (!message || message.author.id !== client.user?.id) continue;
+        if (restored.title === PZA_TITLE) {
+          await guild.roles.fetch();
+          await syncPzaReactions(restored, guild, message);
+          console.log('[PZA] Reaction panel ready: ' + message.id);
+        }
         for (const option of restored.options) {
           const reaction = message.reactions.cache.find(item => reactionEmojiKey(item.emoji.toString()) === reactionEmojiKey(option.emoji));
           const role = await guild.roles.fetch(option.role_id).catch(() => null);
-          if (!reaction || !role?.editable) continue;
+          if (!reaction || !role?.editable || (restored.title === PZA_TITLE && !safeRole(role))) continue;
           const users = await reaction.users.fetch().catch(error => {
             console.error('[REACTION_ROLE_SYNC] Could not load reactors for panel ' + message.id + ':', error);
             return null;
@@ -1170,7 +1175,7 @@ client.on('messageReactionAdd', async (reaction, user) => {
       await user.send('Yachiyo could not load that role. Please ask a server admin to check the role panel.').catch(() => null);
       return;
     }
-    if (!role.editable) {
+    if (!role.editable || (reactionRole.title === PZA_TITLE && !safeRole(role))) {
       console.error(`[REACTION_ROLE] Cannot assign role ${role.id} in guild ${reaction.message.guild.id}; check Manage Roles and role hierarchy.`);
       await user.send('Yachiyo cannot assign **' + role.name + '** yet. An admin needs to enable **Manage Roles** and move Yachiyo’s bot role above that role.').catch(() => null);
       return;
@@ -1212,7 +1217,7 @@ client.on('messageReactionRemove', async (reaction, user) => {
   const member = await reaction.message.guild.members.fetch(user.id).catch(() => null);
   const role = await reaction.message.guild.roles.fetch(reactionRole.role_id).catch(() => null);
   if (!member || !role) return console.error(`[REACTION_ROLE] Could not load member or role for guild ${reaction.message.guild.id}.`);
-  if (!role.editable) return console.error(`[REACTION_ROLE] Cannot remove role ${role.id} in guild ${reaction.message.guild.id}; check Manage Roles and role hierarchy.`);
+  if (!role.editable || (reactionRole.title === PZA_TITLE && !safeRole(role))) return console.error(`[REACTION_ROLE] Cannot remove role ${role.id} in guild ${reaction.message.guild.id}; check Manage Roles and role hierarchy.`);
   await member.roles.remove(role, 'Reaction role selection removed').catch(error => console.error(`[REACTION_ROLE] Failed to remove ${role.id} from ${user.id} in ${reaction.message.guild.id}:`, error));
 });
 client.on('introductionPanelRefresh', (guildId) => {

@@ -2,7 +2,7 @@ import {ActionRowBuilder,ButtonBuilder,ButtonStyle,EmbedBuilder,StringSelectMenu
 import {createReactionRolePanel,getReactionRolePanels,getReactionRolePanel,addReactionRoleOption,removeReactionRoleOption,setReactionRolePanelMessage} from './reactionRoleService.js';
 import {fileURLToPath} from 'node:url';
 export const PZA_TITLE='PIXEL ZOMBIE ARENA · CHOOSE YOUR CLASS';
-export const PZA_DESCRIPTION='Select one or more classes below.\nYou can change your selection anytime.';
+export const PZA_DESCRIPTION='React below to receive a class role.\nRemove your reaction to remove the role. You can choose more than one class.';
 export const PZA_CLASSES=['Survivor','Marksman','Technician','Medic','Demolitionist','Cryo','Plague Doctor','Brawler','Sentinel','Titan','Necromancer','Ninja','Tidecaller','Mechanist','Frostbreaker','Dragon Slayer','Spirit Hunter'];
 // Each role uses a representative accent from its actual class icon.
 export const PZA_COLORS={Survivor:0x89919e,Marksman:0xe05d70,Technician:0xf2ab4e,Medic:0x65ce5b,Demolitionist:0xff9745,Cryo:0x9eeafa,'Plague Doctor':0x63c7bf,Brawler:0xffda59,Sentinel:0xe6b849,Titan:0x719877,Necromancer:0xb65aff,Ninja:0xb83b62,Tidecaller:0x40c5ce,Mechanist:0xff384f,Frostbreaker:0x86c8fa,'Dragon Slayer':0xe8c9a4,'Spirit Hunter':0x9cdb4e};
@@ -17,10 +17,17 @@ export function ensurePzaEmojis(client){
 const label=(guild,option)=>(guild.roles.cache.get(option.role_id)?.name??'Deleted class').replace(/^PZA · /,'');
 export function pzaPanel(panel,guild){
  const lines=panel.options.map(o=>`${o.emoji} ${label(guild,o)}`);
- return {embeds:[new EmbedBuilder().setTitle(PZA_TITLE).setColor(0xb59cdb).setDescription(PZA_DESCRIPTION+'\n\n'+lines.join('\n'))],components:[row(button('pza:choose:'+panel.id,'Choose your classes',ButtonStyle.Primary))],allowedMentions:{parse:[]}};
+ return {embeds:[new EmbedBuilder().setTitle(PZA_TITLE).setColor(0xb59cdb).setDescription(PZA_DESCRIPTION+'\n\n'+lines.join('\n'))],components:[],allowedMentions:{parse:[]}};
 }
 function manager(panel,guild){return {content:`**PZA role setup** · <#${panel.channel_id}>\nAdd or update a class using its role and emoji. Publish to update the same public panel.`,embeds:pzaPanel(panel,guild).embeds,components:[row(button('pza:edit:'+panel.id,'Add / update class'),button('pza:remove:'+panel.id,'Remove class'),button('pza:publish:'+panel.id,'Publish panel',ButtonStyle.Success))],allowedMentions:{parse:[]}};}
-function safeRole(role){return role&&role.editable&&!role.managed&&role.id!==role.guild.id&&role.permissions.bitfield===0n;}
+export function safeRole(role){return role&&role.editable&&!role.managed&&role.id!==role.guild.id&&role.permissions.bitfield===0n;}
+export async function syncPzaReactions(panel,guild,message){
+ if(panel.options.length>20)throw new Error('A reaction panel supports up to 20 classes.');
+ const payload=pzaPanel(panel,guild);
+ // Seed first so a failed reaction does not remove the existing selection button.
+ for(const option of panel.options){const id=option.emoji.match(/:(\d+)>$/)?.[1];if(!message.reactions.cache.some(r=>r.emoji.id===id&&r.me))await message.react(option.emoji);}
+ if(message.components.length||message.embeds[0]?.description!==payload.embeds[0].data.description)await message.edit(payload);
+}
 export async function ensurePzaRoles(guild,{createMissing=true}={}){
  const key='roles:'+guild.id;if(locks.has(key))throw new Error('Class roles are already being updated. Please wait.');locks.add(key);
  try{
@@ -34,8 +41,8 @@ export async function ensurePzaRoles(guild,{createMissing=true}={}){
 async function publish(panel,guild,client){
  const channel=await guild.channels.fetch(panel.channel_id);if(!channel?.isTextBased()||!channel.messages)throw new Error('Choose an available text channel.');
  const old=panel.message_id?await channel.messages.fetch(panel.message_id).catch(()=>null):null;
- if(old){if(old.author.id!==client.user.id)throw new Error('This message does not belong to Yachiyo.');await old.edit(pzaPanel(panel,guild));}
- else{const sent=await channel.send(pzaPanel(panel,guild));await setReactionRolePanelMessage(panel.id,sent.id);}
+ if(old){if(old.author.id!==client.user.id)throw new Error('This message does not belong to Yachiyo.');await syncPzaReactions(panel,guild,old);}
+ else{const sent=await channel.send(pzaPanel(panel,guild));await setReactionRolePanelMessage(panel.id,sent.id);await syncPzaReactions(panel,guild,sent);}
 }
 export async function handlePza(interaction){
  const i=interaction,command=i.isChatInputCommand()&&['pzarolesetup','pzarolescreate','pzaupdateroles'].includes(i.commandName);if(!command&&!i.customId?.startsWith('pza:'))return false;
@@ -75,8 +82,9 @@ export async function handlePza(interaction){
  if(action==='edit_save'){
  const roleId=i.fields.getTextInputValue('role').match(/\d{15,25}/)?.[0],role=i.guild.roles.cache.get(roleId),emoji=i.fields.getTextInputValue('emoji').trim();
  if(!safeRole(role))throw new Error('Choose a class role with no permissions, below Yachiyo’s role.');if(!/^<a?:\w{2,32}:\d{15,25}>$/.test(emoji))throw new Error('Enter a full custom emoji such as <:pza_medic:123456789012345678>.');
- // shortcut: one dropdown supports 25 classes; paginate before adding a 26th.
- if(panel.options.length>=25&&!panel.options.some(o=>o.role_id===roleId))throw new Error('This panel supports up to 25 classes.');
+ if(panel.options.some(o=>o.role_id!==roleId&&o.emoji.match(/:(\d+)>$/)?.[1]===emoji.match(/:(\d+)>$/)?.[1]))throw new Error('Each class needs a different reaction emoji.');
+ // shortcut: one message supports 20 reactions; split panels before adding a 21st class.
+ if(panel.options.length>=20&&!panel.options.some(o=>o.role_id===roleId))throw new Error('This reaction panel supports up to 20 classes.');
  await addReactionRoleOption(panel.id,roleId,emoji);await i.editReply(manager(await getReactionRolePanel(id,i.guildId),i.guild));return true;}
  if(action==='remove'){if(!panel.options.length)throw new Error('There are no classes to remove.');await i.editReply({content:'Choose the class to remove from the panel. Existing member roles are retained.',components:[row(new StringSelectMenuBuilder().setCustomId('pza:remove_save:'+id).addOptions(panel.options.map(o=>({label:label(i.guild,o).slice(0,100),value:o.role_id}))))]});return true;}
  if(action==='remove_save'){if(!panel.options.some(o=>o.role_id===i.values[0]))throw new Error('That class is no longer in this panel.');await removeReactionRoleOption(id,i.values[0]);await i.editReply(manager(await getReactionRolePanel(id,i.guildId),i.guild));return true;}

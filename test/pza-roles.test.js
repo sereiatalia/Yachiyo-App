@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 process.env.DATABASE_URL='postgresql://localhost/yachiyo_test';
 const {db}=await import('../src/database/db.js');
-const {handlePza,pzaPanel,PZA_TITLE,PZA_CLASSES,PZA_COLORS,ensurePzaRoles}=await import('../src/services/pzaRoles.js');
+const {handlePza,pzaPanel,PZA_TITLE,PZA_CLASSES,PZA_COLORS,ensurePzaRoles,syncPzaReactions}=await import('../src/services/pzaRoles.js');
 const {Collection}=await import('discord.js');
 test('class creator assigns individual icon colors, reuses roles and refuses unsafe existing roles',async()=>{
  const cache=new Collection(),writes=[];const guild={id:'colors',members:{fetchMe:async()=>({permissions:{has:()=>true}})},roles:{cache,fetch:async()=>cache,create:async options=>{assert.deepEqual(options.permissions,[]);const role={id:String(cache.size+1),guild,name:options.name,color:options.color,editable:true,managed:false,permissions:{bitfield:0n},setColor:async color=>{role.color=color;writes.push(role.id);}};cache.set(role.id,role);return role;}}};
@@ -22,7 +22,15 @@ test('update command recolors existing roles without creating missing roles and 
 });
 test('PZA keeps exact copy and all 17 classes in a single editable panel',()=>{
  const options=PZA_CLASSES.map((name,n)=>({role_id:String(n),emoji:'<:pza_icon:123456789012345678>'}));const guild={roles:{cache:new Map(PZA_CLASSES.map((name,n)=>[String(n),{name:'PZA · '+name}]))}};
- const result=pzaPanel({id:'1',options},guild),embed=result.embeds[0].toJSON();assert.equal(embed.title,PZA_TITLE);assert.equal(embed.footer,undefined);assert.equal(embed.description.split('\n').length,20);assert.ok(embed.description.endsWith('Spirit Hunter'));assert.equal(result.components[0].toJSON().components[0].custom_id,'pza:choose:1');
+ const result=pzaPanel({id:'1',options},guild),embed=result.embeds[0].toJSON();assert.equal(embed.title,PZA_TITLE);assert.equal(embed.footer,undefined);assert.equal(embed.description.split('\n').length,20);assert.ok(embed.description.endsWith('Spirit Hunter'));assert.deepEqual(result.components,[]);assert.match(embed.description,/Remove your reaction/);
+});
+test('reaction migration seeds every icon, removes the button and is repeatable',async()=>{
+ const panel={id:'1',options:PZA_CLASSES.map((name,n)=>({role_id:String(n),emoji:`<:pza_icon:${1000+n}>`}))};
+ const guild={roles:{cache:new Map(PZA_CLASSES.map((name,n)=>[String(n),{name:'PZA · '+name}]))}};
+ let seeds=0,edits=0;const cache=new Collection();const message={components:[{}],embeds:[],reactions:{cache},react:async emoji=>{const id=emoji.match(/:(\d+)>$/)[1];cache.set(id,{emoji:{id},me:true});seeds++;},edit:async payload=>{message.components=payload.components;message.embeds=payload.embeds.map(e=>e.toJSON());edits++;}};
+ await syncPzaReactions(panel,guild,message);assert.equal(seeds,17);assert.equal(edits,1);assert.deepEqual(message.components,[]);
+ await syncPzaReactions(panel,guild,message);assert.equal(seeds,17);assert.equal(edits,1);
+ await assert.rejects(syncPzaReactions({...panel,options:Array(21).fill(panel.options[0])},guild,message),/20 classes/);
 });
 test('role selection preserves unrelated roles, removes deselected classes, rejects privileged roles and non-admin edits',async()=>{
  const original=db.query;const options=[{role_id:'a',emoji:'x'},{role_id:'b',emoji:'y'}];db.query=async sql=>({rows:sql.startsWith('SELECT * FROM reaction_role_panels')?[{id:'1',title:PZA_TITLE,guild_id:'g'}]:sql.startsWith('SELECT * FROM reaction_role_options')?options:[]});
