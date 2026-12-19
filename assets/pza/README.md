@@ -6,4 +6,4 @@ Run `/pzarolesetup channel:#channel` to prepare the class roles, then **Publish 
 
 The bot uploads missing `pza_*` application emojis on startup. These appear under Yachiyo's Emojis page in the Discord Developer Portal.
 
-`/pzarolescreate` creates any missing default class roles and updates existing default roles to the game's rarity colors. Repeated runs reuse the roles. Survivor is gray, Marksman green, Technician/Medic blue, Demolitionist/Cryo/Plague Doctor/Brawler purple, and the remaining nine legendary classes gold. The panel setup uses the same role creator. Both commands are administrator-only.
+`/pzarolescreate` creates missing default class roles and updates existing ones with an individual color from each game icon. Repeated runs reuse the roles. The panel setup uses the same role creator. Both commands are administrator-only.

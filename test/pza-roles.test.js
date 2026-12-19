@@ -4,9 +4,9 @@ process.env.DATABASE_URL='postgresql://localhost/yachiyo_test';
 const {db}=await import('../src/database/db.js');
 const {handlePza,pzaPanel,PZA_TITLE,PZA_CLASSES,PZA_COLORS,ensurePzaRoles}=await import('../src/services/pzaRoles.js');
 const {Collection}=await import('discord.js');
-test('class creator assigns rarity colors, reuses roles and refuses unsafe existing roles',async()=>{
+test('class creator assigns individual icon colors, reuses roles and refuses unsafe existing roles',async()=>{
  const cache=new Collection(),writes=[];const guild={id:'colors',members:{fetchMe:async()=>({permissions:{has:()=>true}})},roles:{cache,fetch:async()=>cache,create:async options=>{assert.deepEqual(options.permissions,[]);const role={id:String(cache.size+1),guild,name:options.name,color:options.color,editable:true,managed:false,permissions:{bitfield:0n},setColor:async color=>{role.color=color;writes.push(role.id);}};cache.set(role.id,role);return role;}}};
- const first=await ensurePzaRoles(guild);assert.equal(first.created,17);assert.equal(first.roles.get('Medic').color,0x62a9ff);assert.equal(first.roles.get('Ninja').color,0xffca52);assert.equal(new Set(Object.values(PZA_COLORS)).size,5);
+ const first=await ensurePzaRoles(guild);assert.equal(first.created,17);assert.equal(first.roles.get('Medic').color,0x65ce5b);assert.equal(first.roles.get('Ninja').color,0xb83b62);assert.equal(new Set(Object.values(PZA_COLORS)).size,17);assert.deepEqual(Object.keys(PZA_COLORS),PZA_CLASSES);
  first.roles.get('Marksman').color=0;const second=await ensurePzaRoles(guild);assert.equal(second.created,0);assert.equal(second.updated,1);assert.equal(cache.size,17);assert.equal(writes.length,1);assert.equal((await ensurePzaRoles(guild)).updated,0);
  first.roles.get('Survivor').permissions.bitfield=8n;await assert.rejects(ensurePzaRoles(guild),/no permissions/);assert.equal(cache.size,17);
  const replies=[];await handlePza({guild,guildId:guild.id,isChatInputCommand:()=>true,commandName:'pzarolescreate',memberPermissions:{has:()=>false},reply:async p=>replies.push(p)});assert.match(replies[0].content,/administrators/);

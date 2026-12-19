@@ -4,8 +4,8 @@ import {fileURLToPath} from 'node:url';
 export const PZA_TITLE='PIXEL ZOMBIE ARENA · CHOOSE YOUR CLASS';
 export const PZA_DESCRIPTION='Select one or more classes below.\nYou can change your selection anytime.';
 export const PZA_CLASSES=['Survivor','Marksman','Technician','Medic','Demolitionist','Cryo','Plague Doctor','Brawler','Sentinel','Titan','Necromancer','Ninja','Tidecaller','Mechanist','Frostbreaker','Dragon Slayer','Spirit Hunter'];
-// Colors follow the rarity bars in the game's class list.
-export const PZA_COLORS=Object.fromEntries(PZA_CLASSES.map((name,index)=>[name,index===0?0x9ca3af:index===1?0x78cd68:index<4?0x62a9ff:index<8?0xb574ff:0xffca52]));
+// Each role uses a representative accent from its actual class icon.
+export const PZA_COLORS={Survivor:0x89919e,Marksman:0xe05d70,Technician:0xf2ab4e,Medic:0x65ce5b,Demolitionist:0xff9745,Cryo:0x9eeafa,'Plague Doctor':0x63c7bf,Brawler:0xffda59,Sentinel:0xe6b849,Titan:0x719877,Necromancer:0xb65aff,Ninja:0xb83b62,Tidecaller:0x40c5ce,Mechanist:0xff384f,Frostbreaker:0x86c8fa,'Dragon Slayer':0xe8c9a4,'Spirit Hunter':0x9cdb4e};
 const slug=name=>name.toLowerCase().replaceAll(' ','_');
 const row=(...items)=>new ActionRowBuilder().addComponents(...items);
 const button=(id,label,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
@@ -27,7 +27,7 @@ export async function ensurePzaRoles(guild){
   const me=await guild.members.fetchMe();if(!me.permissions.has(PermissionFlagsBits.ManageRoles))throw new Error('Yachiyo needs Manage Roles, with her role above the class roles.');
   await guild.roles.fetch();const roles=new Map();let created=0,updated=0;
   for(const name of PZA_CLASSES){const role=guild.roles.cache.find(r=>r.name==='PZA · '+name);if(role&&!safeRole(role))throw new Error(`Cannot update PZA · ${name}. It must have no permissions and sit below Yachiyo's role.`);if(role)roles.set(name,role);}
-  for(const name of PZA_CLASSES){let role=roles.get(name);if(!role){role=await guild.roles.create({name:'PZA · '+name,color:PZA_COLORS[name],permissions:[],reason:'PZA class roles'});roles.set(name,role);created++;}else if(role.color!==PZA_COLORS[name]){await role.setColor(PZA_COLORS[name],'Match Pixel Zombie Arena class rarity');updated++;}}
+  for(const name of PZA_CLASSES){let role=roles.get(name);if(!role){role=await guild.roles.create({name:'PZA · '+name,color:PZA_COLORS[name],permissions:[],reason:'PZA class roles'});roles.set(name,role);created++;}else if(role.color!==PZA_COLORS[name]){await role.setColor(PZA_COLORS[name],'Match Pixel Zombie Arena class icon');updated++;}}
   return {roles,created,updated};
  }finally{locks.delete(key);}
 }
@@ -46,7 +46,7 @@ export async function handlePza(interaction){
  if(!memberAction&&!i.memberPermissions?.has(PermissionFlagsBits.Administrator))throw new Error('Only server administrators can edit this panel.');
  if(command&&i.commandName==='pzarolescreate'){
   await i.deferReply({ephemeral:true});const result=await ensurePzaRoles(i.guild);
-  await i.editReply({content:`All **17 PZA class roles** are ready.\nCreated: **${result.created}** · Colors updated: **${result.updated}**\n\nGray · Survivor\nGreen · Marksman\nBlue · Technician, Medic\nPurple · Demolitionist, Cryo, Plague Doctor, Brawler\nGold · Sentinel, Titan, Necromancer, Ninja, Tidecaller, Mechanist, Frostbreaker, Dragon Slayer, Spirit Hunter\n\nUse \`/pzarolesetup\` to manage the class panel.`,allowedMentions:{parse:[]}});return true;
+  await i.editReply({content:`All **17 PZA class roles** are ready.\nCreated: **${result.created}** · Colors updated: **${result.updated}**\n\nEach class uses a color from its own game icon.\n\nUse \`/pzarolesetup\` to manage the class panel.`,allowedMentions:{parse:[]}});return true;
  }
  if(command){
  await i.deferReply({ephemeral:true});const channel=i.options.getChannel('channel');
