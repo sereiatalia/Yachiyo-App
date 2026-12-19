@@ -358,7 +358,7 @@ function reactionRoleManager(panel = null) {
     new ButtonBuilder().setCustomId('rr_list').setLabel('List Panels').setStyle(ButtonStyle.Secondary)
   ));
   const body = panel
-    ? `**Channel:** <#${panel.channel_id}>\n**Title:** ${panel.title}\n**Options:** ${panel.options.length}\n\n${panel.options.length ? panel.options.map(option => `${option.emoji} <@&${option.role_id}>`).join('\n') : '*No roles added yet.*'}\n\nUse **Add role** to choose a role and emoji. Publishing replaces only Yachiyo’s previous panel message.`
+    ? `**Channel:** <#${panel.channel_id}>\n**Title:** ${panel.title}\n**Options:** ${panel.options.length}\n\n${panel.options.length ? panel.options.map(option => `${option.emoji} <@&${option.role_id}>`).join('\n') : '*No roles added yet.*'}\n\nUse **Add role** to choose a role and emoji. Publishing edits the same message and preserves existing reactions.`
     : 'Create and edit reaction-role panels in one place. Each role gets its own emoji button. You can create as many panels as your server needs.';
   return { embeds: [new EmbedBuilder().setColor(0xf3a6c7).setTitle('୨୧ Reaction Role Manager').setDescription(body)], components: rows };
 }
@@ -1562,12 +1562,19 @@ client.on('interactionCreate', async interaction => {
     if (!panel.options.length) return interaction.reply({content:'Add at least one role before publishing.',ephemeral:true});
     const channel = await interaction.guild.channels.fetch(panel.channel_id).catch(() => null);
     if (!channel?.isTextBased()) return interaction.reply({content:'The panel channel is unavailable.',ephemeral:true});
-    if (panel.message_id) { const old = await channel.messages.fetch(panel.message_id).catch(() => null); if (old?.author?.id === client.user?.id) await old.delete().catch(() => null); }
+    await interaction.deferReply({ephemeral:true});
+    const old = panel.message_id ? await channel.messages.fetch(panel.message_id).catch(() => null) : null;
+    if (old && old.author.id !== client.user.id) return interaction.editReply('This message does not belong to Yachiyo.');
+    if (old && panel.title === PZA_TITLE) {
+      await syncPzaReactions(panel,interaction.guild,old);
+      return interaction.editReply('Class panel updated. Existing reactions were preserved.');
+    }
     const rows=[];
     for (let index=0; index<panel.options.length && index<25; index+=5) rows.push(new ActionRowBuilder().addComponents(panel.options.slice(index,index+5).map(option=>new ButtonBuilder().setCustomId('rr_role:'+panel.id+':'+option.role_id).setLabel((interaction.guild.roles.cache.get(option.role_id)?.name ?? 'Role').slice(0,80)).setEmoji(option.emoji).setStyle(ButtonStyle.Secondary))));
-    const message = await channel.send({embeds:[new EmbedBuilder().setColor(panel.color).setTitle(panel.title).setDescription(panel.description).setFooter({text:'Click a role button to receive or remove the role.'})],components:rows});
+    const payload = {embeds:[new EmbedBuilder().setColor(panel.color).setTitle(panel.title).setDescription(panel.description).setFooter({text:'Click a role button to receive or remove the role.'})],components:rows};
+    const message = old ? await old.edit(payload) : await channel.send(payload);
     await setReactionRolePanelMessage(panel.id,message.id);
-    return interaction.reply({content:'✅ Reaction-role panel published in '+channel+'.',ephemeral:true});
+    return interaction.editReply({content:'✅ Reaction-role panel published in '+channel+'.'});
   }
   if (interaction.isButton() && interaction.customId.startsWith('rr_delete:')) {
     const panelId=interaction.customId.split(':')[1], panel=await getReactionRolePanel(panelId,interaction.guildId);

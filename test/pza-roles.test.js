@@ -32,6 +32,18 @@ test('reaction migration seeds every icon, removes the button and is repeatable'
  await syncPzaReactions(panel,guild,message);assert.equal(seeds,17);assert.equal(edits,1);
  await assert.rejects(syncPzaReactions({...panel,options:Array(21).fill(panel.options[0])},guild,message),/20 classes/);
 });
+test('panel refresh preserves existing member reactions and counts',async()=>{
+ const held={emoji:{id:'123456789012345678'},me:true,count:8},cache=new Collection([[held.emoji.id,held]]);
+ const panel={id:'1',options:[{role_id:'medic',emoji:'<:medic:123456789012345678>'}]};
+ const guild={roles:{cache:new Map([['medic',{name:'PZA · Medic'}]])}};
+ const message={id:'same-message',components:[],embeds:[{description:'Old copy'}],reactions:{cache,removeAll:()=>assert.fail('Never clear reactions')},react:()=>assert.fail('Existing reactions must be reused'),edit:async()=>{}};
+ await syncPzaReactions(panel,guild,message);assert.equal(cache.get(held.emoji.id),held);assert.equal(held.count,8);assert.equal(message.id,'same-message');
+});
+test('published role emoji IDs are protected across all panel editors',async()=>{
+ const {addReactionRoleOption}=await import('../src/services/reactionRoleService.js');const original=db.query;let writes=0;
+ db.query=async sql=>{if(sql.startsWith('SELECT p.message_id'))return {rows:[{message_id:'published',emoji:'<:old_name:123456789012345678>'}]};if(sql.startsWith('SELECT COALESCE'))return {rows:[{next:1}]};if(sql.startsWith('INSERT'))writes++;return {rows:[]};};
+ try{await assert.rejects(addReactionRoleOption('1','r','<:new:234567890123456789>'),/preserve member reactions/);assert.equal(writes,0);await addReactionRoleOption('1','r','<:renamed:123456789012345678>');assert.equal(writes,1);}finally{db.query=original;}
+});
 test('role selection preserves unrelated roles, removes deselected classes, rejects privileged roles and non-admin edits',async()=>{
  const original=db.query;const options=[{role_id:'a',emoji:'x'},{role_id:'b',emoji:'y'}];db.query=async sql=>({rows:sql.startsWith('SELECT * FROM reaction_role_panels')?[{id:'1',title:PZA_TITLE,guild_id:'g'}]:sql.startsWith('SELECT * FROM reaction_role_options')?options:[]});
  const changes=[],answers=[],held=new Set(['a','unrelated']);const guild={id:'g',roles:{fetch:async()=>{},cache:new Map()},members:{fetch:async()=>({roles:{cache:{has:id=>held.has(id)},add:async id=>changes.push(['add',id]),remove:async id=>changes.push(['remove',id])}})}};for(const id of ['a','b'])guild.roles.cache.set(id,{id,guild,name:'PZA · '+id,editable:true,managed:false,permissions:{bitfield:0n}});
