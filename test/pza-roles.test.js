@@ -11,6 +11,15 @@ test('class creator assigns individual icon colors, reuses roles and refuses uns
  first.roles.get('Survivor').permissions.bitfield=8n;await assert.rejects(ensurePzaRoles(guild),/no permissions/);assert.equal(cache.size,17);
  const replies=[];await handlePza({guild,guildId:guild.id,isChatInputCommand:()=>true,commandName:'pzarolescreate',memberPermissions:{has:()=>false},reply:async p=>replies.push(p)});assert.match(replies[0].content,/administrators/);
 });
+test('update command recolors existing roles without creating missing roles and requires an admin',async()=>{
+ const cache=new Collection(),answers=[];let writes=0;
+ const guild={id:'update',members:{fetchMe:async()=>({permissions:{has:()=>true}})},roles:{cache,fetch:async()=>cache,create:async()=>assert.fail('Update must not create roles')}};
+ const role={id:'medic',guild,name:'PZA · Medic',color:0x62a9ff,editable:true,managed:false,permissions:{bitfield:0n},setColor:async color=>{role.color=color;writes++;}};cache.set(role.id,role);
+ const interaction={guild,isChatInputCommand:()=>true,commandName:'pzaupdateroles',memberPermissions:{has:()=>true},deferReply:async()=>{},editReply:async p=>answers.push(p),reply:async p=>answers.push(p)};
+ assert.equal(await handlePza(interaction),true);assert.equal(role.color,PZA_COLORS.Medic);assert.equal(writes,1);assert.equal(cache.size,1);assert.match(answers.at(-1).content,/Missing: \*\*16\*\*/);
+ await handlePza(interaction);assert.equal(writes,1);
+ interaction.memberPermissions.has=()=>false;role.color=0;await handlePza(interaction);assert.equal(writes,1);assert.match(answers.at(-1).content,/administrators/);
+});
 test('PZA keeps exact copy and all 17 classes in a single editable panel',()=>{
  const options=PZA_CLASSES.map((name,n)=>({role_id:String(n),emoji:'<:pza_icon:123456789012345678>'}));const guild={roles:{cache:new Map(PZA_CLASSES.map((name,n)=>[String(n),{name:'PZA · '+name}]))}};
  const result=pzaPanel({id:'1',options},guild),embed=result.embeds[0].toJSON();assert.equal(embed.title,PZA_TITLE);assert.equal(embed.footer,undefined);assert.equal(embed.description.split('\n').length,20);assert.ok(embed.description.endsWith('Spirit Hunter'));assert.equal(result.components[0].toJSON().components[0].custom_id,'pza:choose:1');

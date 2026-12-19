@@ -21,13 +21,13 @@ export function pzaPanel(panel,guild){
 }
 function manager(panel,guild){return {content:`**PZA role setup** · <#${panel.channel_id}>\nAdd or update a class using its role and emoji. Publish to update the same public panel.`,embeds:pzaPanel(panel,guild).embeds,components:[row(button('pza:edit:'+panel.id,'Add / update class'),button('pza:remove:'+panel.id,'Remove class'),button('pza:publish:'+panel.id,'Publish panel',ButtonStyle.Success))],allowedMentions:{parse:[]}};}
 function safeRole(role){return role&&role.editable&&!role.managed&&role.id!==role.guild.id&&role.permissions.bitfield===0n;}
-export async function ensurePzaRoles(guild){
+export async function ensurePzaRoles(guild,{createMissing=true}={}){
  const key='roles:'+guild.id;if(locks.has(key))throw new Error('Class roles are already being updated. Please wait.');locks.add(key);
  try{
   const me=await guild.members.fetchMe();if(!me.permissions.has(PermissionFlagsBits.ManageRoles))throw new Error('Yachiyo needs Manage Roles, with her role above the class roles.');
   await guild.roles.fetch();const roles=new Map();let created=0,updated=0;
   for(const name of PZA_CLASSES){const role=guild.roles.cache.find(r=>r.name==='PZA · '+name);if(role&&!safeRole(role))throw new Error(`Cannot update PZA · ${name}. It must have no permissions and sit below Yachiyo's role.`);if(role)roles.set(name,role);}
-  for(const name of PZA_CLASSES){let role=roles.get(name);if(!role){role=await guild.roles.create({name:'PZA · '+name,color:PZA_COLORS[name],permissions:[],reason:'PZA class roles'});roles.set(name,role);created++;}else if(role.color!==PZA_COLORS[name]){await role.setColor(PZA_COLORS[name],'Match Pixel Zombie Arena class icon');updated++;}}
+  for(const name of PZA_CLASSES){let role=roles.get(name);if(!role){if(!createMissing)continue;role=await guild.roles.create({name:'PZA · '+name,color:PZA_COLORS[name],permissions:[],reason:'PZA class roles'});roles.set(name,role);created++;}else if(role.color!==PZA_COLORS[name]){await role.setColor(PZA_COLORS[name],'Match Pixel Zombie Arena class icon');updated++;}}
   return {roles,created,updated};
  }finally{locks.delete(key);}
 }
@@ -38,12 +38,16 @@ async function publish(panel,guild,client){
  else{const sent=await channel.send(pzaPanel(panel,guild));await setReactionRolePanelMessage(panel.id,sent.id);}
 }
 export async function handlePza(interaction){
- const i=interaction,command=i.isChatInputCommand()&&['pzarolesetup','pzarolescreate'].includes(i.commandName);if(!command&&!i.customId?.startsWith('pza:'))return false;
+ const i=interaction,command=i.isChatInputCommand()&&['pzarolesetup','pzarolescreate','pzaupdateroles'].includes(i.commandName);if(!command&&!i.customId?.startsWith('pza:'))return false;
  const [_,action,id]=i.customId?.split(':')??[];
  try{
  if(!i.guild)throw new Error('Use this in a server.');
  const memberAction=['choose','save'].includes(action);
  if(!memberAction&&!i.memberPermissions?.has(PermissionFlagsBits.Administrator))throw new Error('Only server administrators can edit this panel.');
+ if(command&&i.commandName==='pzaupdateroles'){
+  await i.deferReply({ephemeral:true});const result=await ensurePzaRoles(i.guild,{createMissing:false});
+  await i.editReply({content:`**PZA role colors updated**\nColors updated: **${result.updated}** · Already matching: **${result.roles.size-result.updated}** · Missing: **${PZA_CLASSES.length-result.roles.size}**\n\nEach class uses a color from its own game icon. Use \`/pzarolescreate\` to create missing class roles.`,allowedMentions:{parse:[]}});return true;
+ }
  if(command&&i.commandName==='pzarolescreate'){
   await i.deferReply({ephemeral:true});const result=await ensurePzaRoles(i.guild);
   await i.editReply({content:`All **17 PZA class roles** are ready.\nCreated: **${result.created}** · Colors updated: **${result.updated}**\n\nEach class uses a color from its own game icon.\n\nUse \`/pzarolesetup\` to manage the class panel.`,allowedMentions:{parse:[]}});return true;

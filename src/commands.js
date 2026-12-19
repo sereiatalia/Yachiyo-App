@@ -73,6 +73,7 @@ export function buildHelpView(category='start') {
 }
 export const commands = [
   new SlashCommandBuilder().setName('pzarolescreate').setDescription('Create PZA class roles with colors matching their game icons.').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setDMPermission(false),
+  new SlashCommandBuilder().setName('pzaupdateroles').setDescription('Update existing PZA class role colors to match their game icons.').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setDMPermission(false),
   new SlashCommandBuilder().setName('pzarolesetup').setDescription('Create or edit the Pixel Zombie Arena class role panel.').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setDMPermission(false).addChannelOption(o=>o.setName('channel').setDescription('Channel for a new panel; omit to edit an existing panel').addChannelTypes(ChannelType.GuildText)),
   new SlashCommandBuilder().setName('ping').setDescription('Check whether Yachiyo is online.'),
   new SlashCommandBuilder().setName('help').setDescription('Open Yachiyo’s command center.'),
