@@ -39,6 +39,17 @@ test('panel refresh preserves existing member reactions and counts',async()=>{
  const message={id:'same-message',components:[],embeds:[{description:'Old copy'}],reactions:{cache,removeAll:()=>assert.fail('Never clear reactions')},react:()=>assert.fail('Existing reactions must be reused'),edit:async()=>{}};
  await syncPzaReactions(panel,guild,message);assert.equal(cache.get(held.emoji.id),held);assert.equal(held.count,8);assert.equal(message.id,'same-message');
 });
+test('old panels display corrected artwork while keeping reaction mappings; custom icons stay intact',()=>{
+ const old={id:'123456789012345678',name:'pza_medic',toString:()=>'<:pza_medic:123456789012345678>'};
+ const fixed={id:'234567890123456789',name:'pza_v2_medic',toString:()=>'<:pza_v2_medic:234567890123456789>'};
+ const cache=new Collection([[old.id,old],[fixed.id,fixed]]);
+ const guild={client:{application:{emojis:{cache}}},roles:{cache:new Map([['medic',{name:'PZA · Medic'}],['custom',{name:'Custom class'}]])}};
+ const options=[{role_id:'medic',emoji:old.toString()},{role_id:'custom',emoji:'<:custom:345678901234567890>'}];
+ const before=JSON.stringify(options),description=pzaPanel({id:'old',options},guild).embeds[0].data.description;
+ assert.ok(description.includes(fixed.toString()));assert.ok(description.includes(options[1].emoji));assert.equal(JSON.stringify(options),before);
+ const fresh=pzaPanel({id:'new',options:[{role_id:'medic',emoji:fixed.toString()}]},guild);assert.ok(fresh.embeds[0].data.description.includes(fixed.toString()));
+ cache.delete(fixed.id);assert.ok(pzaPanel({id:'old',options},guild).embeds[0].data.description.includes(old.toString()));
+});
 test('published role emoji IDs are protected across all panel editors',async()=>{
  const {addReactionRoleOption}=await import('../src/services/reactionRoleService.js');const original=db.query;let writes=0;
  db.query=async sql=>{if(sql.startsWith('SELECT p.message_id'))return {rows:[{message_id:'published',emoji:'<:old_name:123456789012345678>'}]};if(sql.startsWith('SELECT COALESCE'))return {rows:[{next:1}]};if(sql.startsWith('INSERT'))writes++;return {rows:[]};};

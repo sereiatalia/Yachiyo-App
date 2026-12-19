@@ -16,14 +16,22 @@ export function ensurePzaEmojis(client){
  return emojiJob??=(async()=>{const emojis=await client.application.emojis.fetch();for(const name of PZA_CLASSES){const key=pzaEmojiName(name);if(!emojis.some(e=>e.name===key)){const e=await client.application.emojis.create({name:key,attachment:fileURLToPath(new URL('../../assets/pza/'+slug(name)+'.png',import.meta.url))});emojis.set(e.id,e);}}return emojis;})().catch(error=>{emojiJob=null;throw error;});
 }
 const label=(guild,option)=>(guild.roles.cache.get(option.role_id)?.name??'Deleted class').replace(/^PZA · /,'');
+function displayEmoji(option,guild){
+ const emojis=guild.client?.application?.emojis?.cache;
+ const original=emojis?.get(option.emoji.match(/:(\d+)>$/)?.[1]);
+ const name=PZA_CLASSES.find(name=>original?.name==='pza_'+slug(name)||original?.name===pzaEmojiName(name));
+ // Artwork is separate from option.emoji, which remains the saved reaction identity.
+ return (name&&emojis.find(e=>e.name===pzaEmojiName(name))?.toString())||option.emoji;
+}
 export function pzaPanel(panel,guild){
- const lines=panel.options.map(o=>`${o.emoji} ${label(guild,o)}`);
+ const lines=panel.options.map(o=>`${displayEmoji(o,guild)} ${label(guild,o)}`);
  return {embeds:[new EmbedBuilder().setTitle(PZA_TITLE).setColor(0xb59cdb).setDescription(PZA_DESCRIPTION+'\n\n'+lines.join('\n'))],components:[],allowedMentions:{parse:[]}};
 }
 function manager(panel,guild){return {content:`**PZA role setup** · <#${panel.channel_id}>\nAdd or update a class using its role and emoji. Publish to update the same public panel.`,embeds:pzaPanel(panel,guild).embeds,components:[row(button('pza:edit:'+panel.id,'Add / update class'),button('pza:remove:'+panel.id,'Remove class'),button('pza:publish:'+panel.id,'Publish panel',ButtonStyle.Success))],allowedMentions:{parse:[]}};}
 export function safeRole(role){return role&&role.editable&&!role.managed&&role.id!==role.guild.id&&role.permissions.bitfield===0n;}
 export async function syncPzaReactions(panel,guild,message){
  if(panel.options.length>20)throw new Error('A reaction panel supports up to 20 classes.');
+ if(guild.client)await ensurePzaEmojis(guild.client);
  const payload=pzaPanel(panel,guild);
  // Seed first so a failed reaction does not remove the existing selection button.
  for(const option of panel.options){const id=option.emoji.match(/:(\d+)>$/)?.[1];if(!message.reactions.cache.some(r=>r.emoji.id===id&&r.me))await message.react(option.emoji);}
