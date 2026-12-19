@@ -48,3 +48,40 @@ export async function clearAutoReacts(guildId, channelId) {
   await query('DELETE FROM auto_react_settings WHERE guild_id=$1 AND channel_id=$2', [guildId, channelId]);
   cache.delete(`${guildId}:${channelId}`);
 }
+
+const queues=new Map(), failures=new Map();
+export function autoReactHealth(guildId) {
+  for(const [key,f] of failures) if(Date.now()-f.at>24*60*60_000) failures.delete(key);
+  return [...failures.values()].filter(f=>f.guildId===guildId);
+}
+export function queueAutoReactions(message,emojis,enabled=()=>true) {
+  const key=message.guild.id+':'+message.channelId;
+  let queue=queues.get(key);
+  if(!queue) { queue={jobs:[],running:false}; queues.set(key,queue); }
+  if(queue.jobs.length>=30) {
+    failures.set(key+':queue',{guildId:message.guild.id,channelId:message.channelId,emoji:'Queue',reason:'Busy channel: some auto-reactions were skipped.',at:Date.now()});
+    if(failures.size>1000) failures.delete(failures.keys().next().value);
+    return;
+  }
+  queue.jobs.push({message,emojis});
+  if(queue.running) return;
+  queue.running=true;
+  (async()=>{
+    try {
+      while(queue.jobs.length) {
+        const job=queue.jobs.shift();
+        if(!enabled()) continue;
+        for(const emoji of job.emojis) {
+          if(!enabled()) break;
+          const failureKey=key+':'+emoji;
+          if(Date.now()-(failures.get(failureKey)?.at??0)<60_000) continue;
+          try { await job.message.react(emoji); failures.delete(failureKey); }
+          catch(error) {
+            failures.set(failureKey,{guildId:message.guild.id,channelId:message.channelId,emoji,reason:String(error.message).slice(0,160),at:Date.now()});
+            if(failures.size>1000) failures.delete(failures.keys().next().value);
+          }
+        }
+      }
+    } finally { queues.delete(key); }
+  })().catch(console.error);
+}

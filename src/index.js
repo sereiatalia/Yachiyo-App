@@ -1,3 +1,9 @@
+import { manageGiveaway } from './services/giveawayLifecycle.js';
+import { handleServerTools } from './commands/serverTools.js';
+import { interactionFeature } from './services/interactionFeatures.js';
+import { dailyQuestion } from './services/communityPrompts.js';
+import { queueAutoReactions, autoReactHealth } from './services/autoReactService.js';
+import { editOrCreatePanel, withPanelLock, fetchOwnedPanel } from './services/panelMessage.js';
 import {handlePza,ensurePzaEmojis,PZA_TITLE,syncPzaReactions,safeRole} from './services/pzaRoles.js';
 import 'dotenv/config';
 import { createServer } from 'node:http';
@@ -35,7 +41,7 @@ import { getTempVoiceSettings, saveTempVoicePanel, createTempVoiceChannel, getTe
 import { getSpamSettings, recordSpamWarning, resetSpamWarnings } from './services/spamService.js';
 import { isGuildPaused, loadPausedGuilds } from './services/botPauseService.js';
 import { isFeatureEnabled, guildFeatures, loadGuildFeatures } from './services/guildFeatureService.js';
-import { RETIRED_PANELS, getRetiredPanel, clearRetiredPanel } from './services/retiredPanelsService.js';
+import { RETIRED_PANELS, getRetiredPanel } from './services/retiredPanelsService.js';
 import { getRobloxProfile, resolveRobloxUser } from './services/robloxService.js';
 import { getMlbbProfile } from './services/mlbbService.js';
 import { getHsrProfile, fetchHsrProfile } from './services/hsrService.js';
@@ -730,7 +736,7 @@ const currentServerIds = client.guilds.cache.map(guild => guild.id);
     for (const giveaway of await getActiveGiveaways(guild.id).catch(error => { console.error('[GIVEAWAY_RESTORE]',error); return []; })) {
       if (!giveaway.emoji || !giveaway.message_id) continue;
       const delay = Math.max(1_000,new Date(giveaway.ends_at).getTime()-Date.now());
-      setTimeout(() => client.emit('giveawayEnd',giveaway.id),delay).unref?.();
+      if(delay<=2_147_483_647) setTimeout(() => client.emit('giveawayEnd',giveaway.id),delay).unref?.();
       console.log(`[GIVEAWAY_RESTORE] Scheduled giveaway ending for guild ${guild.id}.`);
     }
   }
@@ -795,46 +801,25 @@ client.on('voiceJoinRequest', async (guildId, channelId, respond) => {
     respond?.({ok:false,error:error.message});
   }
 });
-const giveawaysEnding = new Set();
-client.on('giveawayEnd', async giveawayId => {
-  if (giveawaysEnding.has(String(giveawayId))) return;
-  giveawaysEnding.add(String(giveawayId));
-  try {
-    const giveaway = await getGiveaway(giveawayId);
-    if (isGuildPaused(giveaway?.guild_id)) return;
-    if (!giveaway || giveaway.status !== 'active' || !giveaway.emoji) return;
-    const [entries, previousWinners] = await Promise.all([getEligibleGiveawayEntrants(client,giveaway), getPreviousGiveawayWinners(giveaway.guild_id,giveawayId)]);
-    const winners = selectGiveawayWinners(entries, giveaway.winner_count, previousWinners);
-    const channel = await client.channels.fetch(giveaway.channel_id);
-    if (!channel?.isTextBased()) throw new Error(`Channel ${giveaway.channel_id} is unavailable or not text-based.`);
-    await channel.send('🎉 The giveaway for **'+giveaway.prize+'** has ended! Winner(s): ' + (winners.length ? winners.map(id => '<@' + id + '>').join(', ') : 'No eligible participants this time.'));
-    await finishGiveaway(giveawayId, winners);
-    console.log(`[GIVEAWAY_END] Finalized giveaway ${giveawayId} with ${winners.length} winner(s).`);
-  } catch (error) {
-    console.error(`[GIVEAWAY_END] Failed to finalize giveaway ${giveawayId}; it will be retried.`,error);
-  } finally {
-    giveawaysEnding.delete(String(giveawayId));
-  }
-});
-client.on('rulesPanelRefresh', async guildId => {
+client.manageGiveaway=(id,action,guildId)=>manageGiveaway(client,id,action,guildId);
+client.on('giveawayEnd',id=>manageGiveaway(client,id).catch(error=>console.error('[GIVEAWAY_END]',error)));
+client.on('rulesPanelRefresh', guildId => withPanelLock('rulesPanelRefresh:'+guildId, async () => {
   if (isGuildPaused(guildId)) return;
   const rules=await getRules(guildId).catch(()=>null); if(!rules) return;
   const channel=await client.channels.fetch(rules.channel_id).catch(()=>null); if(!channel?.isTextBased()) return;
-  if(rules.panel_message_id) { const old=await channel.messages.fetch(rules.panel_message_id).catch(()=>null); if(old?.author?.id===client.user?.id) await old.delete().catch(()=>null); }
   const menu=new StringSelectMenuBuilder().setCustomId('rules_section_select').setPlaceholder('୨୧ Browse the rulebook').addOptions(rules.sections.map(s=>({label:s.section_number.toString().padStart(3,'0')+' · '+s.title,value:String(s.section_number)})));
   const panelEmbed=new EmbedBuilder().setColor(0xd9b8e8).setTitle('°❀⋆.ೃ࿔*:･°❀⋆.ೃ࿔*:･\n📖  RULE BOOK').setDescription('₊˚⊹ᰔ  Welcome to our little corner of the server.\n\nBy remaining in this server, you agree to follow all rules listed below. These guidelines help keep our community safe, comfortable, and welcoming.\n\n°❀⋆.ೃ࿔*:･°❀⋆.ೃ࿔*:･').setFooter({text:'♡ please help keep the server warm and safe ♡'}); if(rules.banner_url) panelEmbed.setImage(rules.banner_url);
-  const panel=await channel.send({embeds:[panelEmbed],components:[new ActionRowBuilder().addComponents(menu)]});
+  const panel=await editOrCreatePanel(channel, rules.panel_message_id, {embeds:[panelEmbed],components:[new ActionRowBuilder().addComponents(menu)]});
   await saveRulesPanel(guildId,panel.id);
-});
-client.on('truthOrDarePanelRefresh', async guildId => {
+}).catch(error=>{console.error(error);return false;}));
+client.on('truthOrDarePanelRefresh', guildId => withPanelLock('truthOrDarePanelRefresh:'+guildId, async () => {
   if (isGuildPaused(guildId)) return;
   const settings=await getTruthOrDareSettings(guildId).catch(()=>null); if(!settings) return;
   const channel=await client.channels.fetch(settings.channel_id).catch(()=>null); if(!channel?.isTextBased()) return;
-  if(settings.panel_message_id) { const old=await channel.messages.fetch(settings.panel_message_id).catch(()=>null); if(old?.author?.id===client.user?.id) await old.delete().catch(()=>null); }
   const embed=new EmbedBuilder().setColor(0xf3a6c7).setTitle('TRUTH OR DARE').setDescription('Choose **Truth**, **Dare**, or **Random** for a fresh prompt.\n\nExpect specific questions about favorites, interests, habits, memories, friendships, goals, boundaries, and personality.\n\n✦ **PG + PG-13 • SFW only**\n✦ **2,000 built-in prompts:** '+SAFE_TRUTHS.length+' Truths + '+SAFE_DARES.length+' Dares.').setFooter({text:'Yachiyo • honest, social, and never spicy'});
   const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('tod_truth').setLabel('TRUTH').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('tod_dare').setLabel('DARE').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('tod_random').setLabel('RANDOM').setStyle(ButtonStyle.Success));
-  const panel=await channel.send({embeds:[embed],components:[row]}); await saveTruthOrDarePanel(guildId,panel.id);
-});
+  const panel=await editOrCreatePanel(channel, settings.panel_message_id, {embeds:[embed],components:[row]}); await saveTruthOrDarePanel(guildId,panel.id);
+}).catch(error=>{console.error(error);return false;}));
 async function sendRobloxProfile(interaction, user, ephemeral = true) {
   const saved=await getRobloxProfile(interaction.guildId,user.id); if(!saved) return interaction.reply({content:'You have not saved a Roblox username yet. Use `/roblox-user` first.',ephemeral:true});
   await interaction.deferReply({ephemeral});
@@ -856,13 +841,12 @@ async function sendGenshinProfile(interaction, user, ephemeral = true) {
   try { return interaction.editReply({ embeds: [buildGenshinProfileEmbed(user, await fetchGenshinProfile(saved.player_uid))] }); }
   catch (error) { return interaction.editReply({ content: '⚠️ ' + error.message }); }
 }
-client.on('tempVoicePanelRefresh', async guildId => {
+client.on('tempVoicePanelRefresh', guildId => withPanelLock('tempVoicePanelRefresh:'+guildId, async () => {
   const settings = await getTempVoiceSettings(guildId).catch(() => null); if (!settings) return;
   const channel = await client.channels.fetch(settings.panel_channel_id).catch(() => null); if (!channel?.isTextBased()) return;
-  if (settings.panel_message_id) { const old = await channel.messages.fetch(settings.panel_message_id).catch(() => null); if (old?.author?.id === client.user?.id) await old.delete().catch(() => null); }
-  const panel = await channel.send({embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('୨୧ Create your own VC').setDescription('Join the voice channel below to create a room just for you. Use `/my-voice` to customize it; Yachiyo remembers your chosen name for next time. Empty rooms disappear **10 seconds after they become empty**.').setFooter({text:'Yachiyo • temporary voice rooms'})],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('temp_vc_create').setLabel('Create your own VC').setStyle(ButtonStyle.Primary))]});
+  const panel = await editOrCreatePanel(channel, settings.panel_message_id, {embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('୨୧ Create your own VC').setDescription('Join the voice channel below to create a room just for you. Use `/my-voice` to customize it; Yachiyo remembers your chosen name for next time. Empty rooms disappear **10 seconds after they become empty**.').setFooter({text:'Yachiyo • temporary voice rooms'})],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('temp_vc_create').setLabel('Create your own VC').setStyle(ButtonStyle.Primary))]});
   await saveTempVoicePanel(guildId, panel.id);
-});
+}).catch(error=>{console.error(error);return false;}));
 client.on('tempVoiceControlsRequest', async interaction => {
   const channel = await findOwnedTempVoice(interaction);
   if (!channel) return interaction.reply({content:'You do not have an active temporary voice channel. Create one from the panel first.',ephemeral:true});
@@ -897,15 +881,7 @@ client.recountProfiles=async guild => {
     return {messages,channels};
   } finally { profileRecounts.delete(guild.id); }
 };
-/**
- * Refresh the published panels in place.
- *
- * Server Info is the only panel whose content actually goes stale (member count, owner, channel
- * counts all come from Discord), and the only one that can be edited without republishing, so it is
- * the only one rewritten here. The rest are verified and reported on but never touched: their
- * refresh paths delete and repost, which changes the message ID and breaks pins, links, and the
- * saved panel_message_id. A refresh should not do that.
- */
+// Refresh existing messages; preserve reactions, IDs, roles, and retired settings.
 client.refreshServerPanels = async guild => {
   const updated = [];
   const verified = [];
@@ -962,7 +938,15 @@ client.refreshServerPanels = async guild => {
     if (!channel?.isTextBased()) { issues.push({ label, reason: 'channel is unavailable' }); continue; }
     const message = await channel.messages.fetch(settings.panel_message_id).catch(() => null);
     if (!message) issues.push({ label, reason: 'panel message is gone — republish it to restore the buttons' });
-    else verified.push({ label, channelId });
+    else {
+      try {
+        const events={'Rule Book':'rulesPanelRefresh','Truth or Dare panel':'truthOrDarePanelRefresh','Temp voice panel':'tempVoicePanelRefresh','Bump panel':'bumpPanelRefresh'};
+        if(label==='Ticket panel') await refreshTicketPanel(guild.id);
+        else if(label==='Introduction panel') await refreshIntroductionPanel(guild.id);
+        else if(events[label]) { const result=await client.listeners(events[label])[0](guild.id); if(result===false) throw new Error('Refresh failed; original message retained'); }
+        updated.push({label,channelId});
+      } catch(error) { issues.push({label,reason:error.message}); }
+    }
   }
 
   for (const panel of await getReactionRolePanels(guild.id).catch(() => [])) {
@@ -972,34 +956,28 @@ client.refreshServerPanels = async guild => {
     if (!channel?.isTextBased()) { issues.push({ label, reason: 'channel is unavailable' }); continue; }
     const message = await channel.messages.fetch(panel.message_id).catch(() => null);
     if (!message) issues.push({ label, reason: 'panel message is gone — republish it' });
-    else verified.push({ label, channelId: panel.channel_id });
+    else {
+      try {
+        if(panel.title===PZA_TITLE) { await syncPzaReactions(await getReactionRolePanel(panel.id,guild.id),guild,message); updated.push({label,channelId:panel.channel_id}); }
+        else verified.push({label,channelId:panel.channel_id});
+      } catch(error) { issues.push({label,reason:error.message}); }
+    }
   }
 
-  // Panels whose feature no longer exists in the bot. Their message is still sitting in the server
-  // with buttons that now do nothing, so remove the message and forget the row.
   for (const panel of RETIRED_PANELS) {
-    const settings = await getRetiredPanel(panel.table, guild.id).catch(() => null);
-    if (!settings) continue;
-    const channelId = settings.channel_id ?? settings.panel_channel_id;
-    const channel = channelId ? await client.channels.fetch(channelId).catch(() => null) : null;
-    if (channel?.isTextBased() && settings.panel_message_id) {
-      const message = await channel.messages.fetch(settings.panel_message_id).catch(() => null);
-      // Only ever delete Yachiyo's own message.
-      if (message?.author?.id === client.user?.id) await message.delete().catch(() => null);
-    }
-    await clearRetiredPanel(panel.table, guild.id).catch(() => null);
-    removed.push({ label: panel.label, channelId });
+    const settings=await getRetiredPanel(panel.table,guild.id).catch(()=>null);
+    if(settings) issues.push({label:panel.label,reason:'Retired feature; existing panel and saved settings preserved.'});
   }
 
   return { updated, verified, issues, removed, repaired };
 };
 
-client.on('serverInfoPanelRefresh', async (guildId, options = {}) => {
+client.on('serverInfoPanelRefresh', (guildId, options = {}) => withPanelLock('server-info:'+guildId, async () => {
   if (isGuildPaused(guildId)) return;
   const info=await getServerInfo(guildId).catch(()=>null); if(!info) return;
   const channel=await client.channels.fetch(info.channel_id).catch(()=>null); if(!channel?.isTextBased()) return;
   const buttons=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('server_info_profile').setLabel('YOUR PROFILE ♡').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('server_info_bot').setLabel('SERVER BOT ˚').setStyle(ButtonStyle.Secondary));
-  const existing=info.panel_message_id ? await channel.messages.fetch(info.panel_message_id).catch(()=>null) : null;
+  const existing=await fetchOwnedPanel(channel,info.panel_message_id);
   const embed=await createServerInfoEmbed(channel.guild,info);
   if(existing?.author?.id===client.user?.id) {
     const previousImage=existing.embeds?.[0]?.image?.url;
@@ -1009,25 +987,23 @@ client.on('serverInfoPanelRefresh', async (guildId, options = {}) => {
   }
   const panel=await channel.send({embeds:[embed],components:[buttons]});
   await saveServerInfoPanel(guildId,panel.id);
-});
-async function refreshTicketPanel(guildId) {
+}).catch(console.error));
+async function refreshTicketPanel(guildId) { return withPanelLock('ticket:'+guildId, async () => {
   const settings=await getTicketSettings(guildId); if(!settings) throw new Error('Ticket setup was not found.');
   const channel=await client.channels.fetch(settings.channel_id).catch(()=>null); if(!channel?.isTextBased()) throw new Error('Yachiyo cannot access the selected ticket channel.');
-  if(settings.panel_message_id) { const old=await channel.messages.fetch(settings.panel_message_id).catch(()=>null); if(old?.author?.id===client.user?.id) await old.delete().catch(()=>null); }
   const menu=new StringSelectMenuBuilder().setCustomId('ticket_category_select').setPlaceholder('୨୧ Choose a ticket category').addOptions({label:'Reports',value:'reports',description:'Report a concern to staff'},{label:'Suggestions',value:'suggestions',description:'Share an idea for the server'},{label:'Feedback',value:'feedback',description:'Send feedback to staff'});
-  const panel=await channel.send({embeds:[new EmbedBuilder().setColor(0xd9b8e8).setTitle('₊˚⊹ᰔ  Contact Yachiyo’s staff').setDescription('Choose a category below to privately share a report, suggestion, or feedback. A temporary private channel will be created for you.')],components:[new ActionRowBuilder().addComponents(menu)]});
+  const panel=await editOrCreatePanel(channel, settings.panel_message_id, {embeds:[new EmbedBuilder().setColor(0xd9b8e8).setTitle('₊˚⊹ᰔ  Contact Yachiyo’s staff').setDescription('Choose a category below to privately share a report, suggestion, or feedback. A temporary private channel will be created for you.')],components:[new ActionRowBuilder().addComponents(menu)]});
   await setTicketPanel(guildId,panel.id);
-}
+}); }
 client.refreshTicketPanel = refreshTicketPanel;
 client.on('ticketPanelRefresh', guildId => { if (!isGuildPaused(guildId)) refreshTicketPanel(guildId).catch(console.error); });
-client.on('bumpPanelRefresh', async guildId => {
+client.on('bumpPanelRefresh', guildId => withPanelLock('bumpPanelRefresh:'+guildId, async () => {
   if (isGuildPaused(guildId)) return;
   const settings=await getBumpPanel(guildId).catch(()=>null); if(!settings) return;
   const channel=await client.channels.fetch(settings.channel_id).catch(()=>null); if(!channel?.isTextBased()) return;
-  if(settings.panel_message_id) { const old=await channel.messages.fetch(settings.panel_message_id).catch(()=>null); if(old?.author?.id===client.user?.id) await old.delete().catch(()=>null); }
-  const panel=await channel.send({embeds:[new EmbedBuilder().setColor(0xd9b8e8).setTitle('°❀⋆.ೃ࿔*:･ BUMP CORNER °❀⋆.ೃ࿔*:･').setDescription('₊˚⊹ᰔ Help the server grow and keep your personal bump streak glowing.\n\nBefore clicking **Remind me to bump**, please use Carl-bot’s `/bump` command first.\n\nYachiyo starts your reminder only after Carl confirms a successful bump. ♡')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('bump_remind').setLabel('🔔 Remind me to bump').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('bump_my_status').setLabel('⏳ My timer').setStyle(ButtonStyle.Secondary))]});
+  const panel=await editOrCreatePanel(channel, settings.panel_message_id, {embeds:[new EmbedBuilder().setColor(0xd9b8e8).setTitle('°❀⋆.ೃ࿔*:･ BUMP CORNER °❀⋆.ೃ࿔*:･').setDescription('₊˚⊹ᰔ Help the server grow and keep your personal bump streak glowing.\n\nBefore clicking **Remind me to bump**, please use Carl-bot’s `/bump` command first.\n\nYachiyo starts your reminder only after Carl confirms a successful bump. ♡')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('bump_remind').setLabel('🔔 Remind me to bump').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('bump_my_status').setLabel('⏳ My timer').setStyle(ButtonStyle.Secondary))]});
   await setBumpPanelMessage(guildId,panel.id);
-});
+}).catch(error=>{console.error(error);return false;}));
 function reactionEmojiKey(value) {
   const emoji = String(value ?? '');
   const custom = emoji.match(/^<a?:[^:]+:(\d+)>$/);
@@ -1107,6 +1083,7 @@ async function restoreExistingReactionRoles(onlyGuildId = null, onlyMessageId = 
     });
     for (const panel of panels) {
       if (onlyMessageId && panel.message_id !== onlyMessageId) continue;
+      if(panel.title===PZA_TITLE&&!isFeatureEnabled(guild.id,'pza')) continue;
       try {
         await recoverReactionRoleOptions(panel, guild);
         const restored = await getReactionRolePanel(panel.id, guild.id);
@@ -1168,6 +1145,7 @@ client.on('messageReactionAdd', async (reaction, user) => {
   }
   const reactionRole = await findReactionRoleForEvent(reaction);
   if (reactionRole) {
+    if(reactionRole.title===PZA_TITLE&&!isFeatureEnabled(reaction.message.guild.id,'pza')) return;
     const member = await reaction.message.guild.members.fetch(user.id).catch(() => null);
     const role = await reaction.message.guild.roles.fetch(reactionRole.role_id).catch(() => null);
     if (!member || !role) {
@@ -1214,6 +1192,7 @@ client.on('messageReactionRemove', async (reaction, user) => {
   }
   const reactionRole = await findReactionRoleForEvent(reaction);
   if (!reactionRole) return;
+  if(reactionRole.title===PZA_TITLE&&!isFeatureEnabled(reaction.message.guild.id,'pza')) return;
   const member = await reaction.message.guild.members.fetch(user.id).catch(() => null);
   const role = await reaction.message.guild.roles.fetch(reactionRole.role_id).catch(() => null);
   if (!member || !role) return console.error(`[REACTION_ROLE] Could not load member or role for guild ${reaction.message.guild.id}.`);
@@ -1225,19 +1204,15 @@ client.on('introductionPanelRefresh', (guildId) => {
   clearTimeout(introductionPanelTimers.get(guildId));
   introductionPanelTimers.set(guildId, setTimeout(() => refreshIntroductionPanel(guildId).catch(console.error), 1500));
 });
-async function refreshIntroductionPanel(guildId) {
+async function refreshIntroductionPanel(guildId) { return withPanelLock('intro:'+guildId, async () => {
   if (isGuildPaused(guildId)) return;
   const settings = await getIntroductionSettings(guildId);
   if (!settings) return;
   const channel = await client.channels.fetch(settings.channel_id).catch(() => null);
   if (!channel?.isTextBased()) return;
-  if (settings.panel_message_id) {
-    const oldPanel = await channel.messages.fetch(settings.panel_message_id).catch(() => null);
-    if (oldPanel?.author?.id === client.user?.id) await oldPanel.delete().catch(() => null);
-  }
-  const panel = await channel.send({ embeds: [new EmbedBuilder().setColor(0xf3a6c7).setTitle(renderServerEmojis(settings.panel_title, channel.guild)).setDescription(renderServerEmojis(settings.panel_message, channel.guild))], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('introduction_get_template').setLabel('୨୧ Introduction').setStyle(ButtonStyle.Primary))] });
+  const panel = await editOrCreatePanel(channel, settings.panel_message_id, { embeds: [new EmbedBuilder().setColor(0xf3a6c7).setTitle(renderServerEmojis(settings.panel_title, channel.guild)).setDescription(renderServerEmojis(settings.panel_message, channel.guild))], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('introduction_get_template').setLabel('୨୧ Introduction').setStyle(ButtonStyle.Primary))] });
   await setIntroductionPanelMessage(guildId, panel.id);
-}
+}); }
 client.on('guildCreate', guild => { if (!isGuildPaused(guild.id)) ensureGuild(guild.id).catch(console.error); });
 client.on('guildMemberAdd', m => {
   if (isGuildPaused(m.guild.id)) return;
@@ -1366,7 +1341,7 @@ client.on('reactionRoleRepair', async interaction => {
   }
 });
 async function publishQuizRound(session) {
-  if (isGuildPaused(session.guild_id)) return;
+  if (isGuildPaused(session.guild_id)||!isFeatureEnabled(session.guild_id,'games')) return;
   const channel=await client.channels.fetch(session.channel_id).catch(()=>null); if(!channel?.isTextBased()) return;
   const round=Number(session.current_round)+1, question=await nextQuestion(session); if(!question) return;
   await startRound(session.id,round,question);
@@ -1374,20 +1349,24 @@ async function publishQuizRound(session) {
   await activateQuiz(session.id,round,session.panel_message_id,panel.id);
 }
 client.on('interactionCreate', async interaction => {
-  if (isGuildPaused(interaction.guildId) && !(interaction.isChatInputCommand() && ['yachiyo-mode','vc-join','temp-vc-setup','temp-vc-panel','my-voice','my-vc','setup','diagnose','features','backup'].includes(interaction.commandName)) && !(interaction.isButton() && interaction.customId.startsWith('temp_vc_')) && !(interaction.isModalSubmit() && interaction.customId.startsWith('temp_vc_')) && !(interaction.isUserSelectMenu() && interaction.customId.startsWith('temp_vc_'))) {
+  if (isGuildPaused(interaction.guildId) && !(interaction.isChatInputCommand() && ['yachiyo-mode','vc-join','temp-vc-setup','temp-vc-panel','my-voice','my-vc','setup','diagnose','features','backup','storage'].includes(interaction.commandName)) && !(interaction.isButton() && interaction.customId.startsWith('temp_vc_')) && !(interaction.isModalSubmit() && interaction.customId.startsWith('temp_vc_')) && !(interaction.isUserSelectMenu() && interaction.customId.startsWith('temp_vc_'))) {
     return interaction.reply({content:'Yachiyo is in VC-only mode here. An admin can use `/yachiyo-mode on` to restore all features.',ephemeral:true}).catch(error=>console.error('[PAUSED_INTERACTION]',error));
   }
+  const feature=interactionFeature(interaction);
+  if(feature&&!isFeatureEnabled(interaction.guildId,feature)) return interaction.reply({content:`${feature.replaceAll('_',' ')} is off in this server. Saved data and roles are retained.`,ephemeral:true});
+  if(await handleServerTools(interaction)) return;
   if (await handlePza(interaction)) return;
   if (interaction.isButton() && interaction.customId.startsWith('activity_leaderboard:')) {
     if (!isFeatureEnabled(interaction.guildId,'activity')) return interaction.reply({content:'Leaderboards are off in this server.',ephemeral:true});
     const type = interaction.customId.split(':').at(-1) === 'voice' ? 'voice' : 'chat';
-    return interaction.update({ embeds:[await buildActivityLeaderboardEmbed(interaction.guildId,type,interaction.user.id)], components:activityLeaderboardButtons(type) });
+    await interaction.deferUpdate();
+    return interaction.editReply({ embeds:[await buildActivityLeaderboardEmbed(interaction.guildId,type,interaction.user.id)], components:activityLeaderboardButtons(type) });
   }
   if (interaction.isButton() && interaction.customId==='games_quiz') return interaction.reply({content:'Use `/quiz start` to open a Quiz Bee with rounds, difficulty, and topics.',ephemeral:true});
-  if (interaction.isButton() && interaction.customId==='games_question') return interaction.reply({embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('☾ Question of the moment').setDescription('If you could instantly master one school subject, which would you choose and why?')]});
-  if (interaction.isButton() && interaction.customId==='games_daily') return interaction.reply({embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('☾ DAILY QUESTION').setDescription('What is one small achievement you are proud of this week?')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('daily_question_next').setLabel('New Question').setStyle(ButtonStyle.Secondary))]});
+  if (interaction.isButton() && interaction.customId==='games_question') { await interaction.deferReply(); return interaction.editReply({embeds:[new EmbedBuilder().setColor(0xb59cdb).setTitle('DAILY QUESTION').setDescription(await dailyQuestion(interaction.guildId,{next:true}))],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('daily_question_next').setLabel('New Question').setStyle(ButtonStyle.Secondary))]}); }
+  if (interaction.isButton() && interaction.customId==='games_daily') { await interaction.deferReply(); return interaction.editReply({embeds:[new EmbedBuilder().setColor(0xb59cdb).setTitle('DAILY QUESTION').setDescription(await dailyQuestion(interaction.guildId,{next:false}))],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('daily_question_next').setLabel('New Question').setStyle(ButtonStyle.Secondary))]}); }
   if (interaction.isButton() && interaction.customId==='games_rate') return interaction.reply({content:'Use `/rate user:@member` to give someone a playful rating. ♡',ephemeral:true});
-  if (interaction.isButton() && interaction.customId==='daily_question_next') return interaction.reply({embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('☾ DAILY QUESTION').setDescription('What is one small achievement you are proud of this week?')]});
+  if (interaction.isButton() && interaction.customId==='daily_question_next') { await interaction.deferReply(); return interaction.editReply({embeds:[new EmbedBuilder().setColor(0xb59cdb).setTitle('DAILY QUESTION').setDescription(await dailyQuestion(interaction.guildId,{next:true}))],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('daily_question_next').setLabel('New Question').setStyle(ButtonStyle.Secondary))]}); }
   if (interaction.isButton() && interaction.customId==='games_guess') return interaction.reply({content:'Choose a category below to start.',components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('guess_new:random').setLabel('Start Random').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('guess_new:anime').setLabel('Anime').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('guess_new:games').setLabel('Games').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('guess_new:movies').setLabel('Movies').setStyle(ButtonStyle.Secondary))],ephemeral:true});
   if (interaction.isButton() && interaction.customId.startsWith('guess_new:')) { const category=interaction.customId.split(':')[1], pool=GUESS_CHARACTERS.filter(item=>category==='random'||item.category===category), character=pool[Math.floor(Math.random()*pool.length)]??GUESS_CHARACTERS[0], key=interaction.guildId+':'+interaction.channelId; guessSessions.set(key,{character,clue:0}); return interaction.reply({embeds:[new EmbedBuilder().setColor(0x8e7dff).setTitle('✦ GUESS THE CHARACTER').setDescription('**Clue 1:** '+character.clues[0]+'\n\nGuess publicly or use the button below.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('guess_submit').setLabel('Submit Guess').setStyle(ButtonStyle.Primary),new ButtonBuilder().setCustomId('guess_hint').setLabel('Hint').setStyle(ButtonStyle.Secondary),new ButtonBuilder().setCustomId('guess_stop').setLabel('Stop').setStyle(ButtonStyle.Danger))]}); }
   if (interaction.isButton() && interaction.customId==='guess_submit') { const modal=new ModalBuilder().setCustomId('guess_answer_modal').setTitle('Submit your guess'); modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('guess').setLabel('Character name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100))); return interaction.showModal(modal); }
@@ -1563,7 +1542,7 @@ client.on('interactionCreate', async interaction => {
     const channel = await interaction.guild.channels.fetch(panel.channel_id).catch(() => null);
     if (!channel?.isTextBased()) return interaction.reply({content:'The panel channel is unavailable.',ephemeral:true});
     await interaction.deferReply({ephemeral:true});
-    const old = panel.message_id ? await channel.messages.fetch(panel.message_id).catch(() => null) : null;
+    const old = await fetchOwnedPanel(channel,panel.message_id);
     if (old && old.author.id !== client.user.id) return interaction.editReply('This message does not belong to Yachiyo.');
     if (old && panel.title === PZA_TITLE) {
       await syncPzaReactions(panel,interaction.guild,old);
@@ -1938,9 +1917,9 @@ client.on('messageCreate', async message => {
   }
   // Include Yachiyo's own panels, embeds, and messages in auto-reactions, but
   // leave other bots alone so integrations such as Carl do not get reactions.
-  if (!message.author.bot || message.author.id === client.user?.id) {
+  if (isFeatureEnabled(message.guild.id,'auto_react') && (!message.author.bot || message.author.id === client.user?.id)) {
     const autoReacts = await getAutoReacts(message.guild.id, message.channelId).catch(() => []);
-    await Promise.all(autoReacts.map(emoji => message.react(emoji).catch(() => null)));
+    queueAutoReactions(message,autoReacts,()=>!isGuildPaused(message.guild.id)&&isFeatureEnabled(message.guild.id,'auto_react'));
   }
   if (message.author.bot && (message.author.id === CARL_BOT_ID || /carl/i.test(message.author.username || message.author.tag || ''))) {
     if (/you'?ve successfully bumped this server/i.test(message.content || '')) {
@@ -1950,11 +1929,11 @@ client.on('messageCreate', async message => {
     return;
   }
   if (message.author.bot) return;
-  if (await checkRapidSpam(message)) return;
+  if (isFeatureEnabled(message.guild.id,'moderation_filters') && await checkRapidSpam(message)) return;
   const chatXp=isFeatureEnabled(message.guild.id,'activity') ? await addChatXp(message.guild.id,message.author.id).catch(error=>{console.error(error);return null;}) : null;
   if(chatXp===5000) await grantEligibleActivityRewards(message.guild).catch(error=>console.error('[ACTIVITY_REWARDS]',error));
   await recordProfileMessage(message.guild.id,message.author.id).catch(console.error);
-  const quizSession=await getActiveQuiz(message.guild.id,message.channelId).catch(()=>null);
+  const quizSession=isFeatureEnabled(message.guild.id,'games')?await getActiveQuiz(message.guild.id,message.channelId).catch(()=>null):null;
   if (quizSession?.status==='active') {
     const quizRound=await getCurrentRound(quizSession.id).catch(()=>null);
     if (quizRound) {
@@ -1990,15 +1969,15 @@ client.on('messageCreate', async message => {
   if (ticket) {
     clearTimeout(ticketPanelTimers.get(message.channelId));
     ticketPanelTimers.set(message.channelId,setTimeout(async()=>{
-      const oldId=ticketPanelMessages.get(message.channelId); const old=oldId?await message.channel.messages.fetch(oldId).catch(()=>null):null; if(old) await old.delete().catch(()=>null);
-      const panel=await message.channel.send({embeds:[new EmbedBuilder().setColor(0xd9b8e8).setDescription('♡ When you are finished, use the button below to close this ticket. Staff may also close it when your concern has been resolved.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket_close').setLabel('Close ticket').setStyle(ButtonStyle.Danger))]}).catch(()=>null); if(panel) ticketPanelMessages.set(message.channelId,panel.id);
+      const oldId=ticketPanelMessages.get(message.channelId);
+      const panel=await editOrCreatePanel(message.channel,oldId,{embeds:[new EmbedBuilder().setColor(0xd9b8e8).setDescription('♡ When you are finished, use the button below to close this ticket. Staff may also close it when your concern has been resolved.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket_close').setLabel('Close ticket').setStyle(ButtonStyle.Danger))]}).catch(()=>null); if(panel) ticketPanelMessages.set(message.channelId,panel.id);
     },2000));
   }
   try {
     const settings = await getCurseSettings(message.guild.id);
     const exemptRoles=await getCurseExemptRoles(message.guild.id).catch(()=>[]);
     const isExempt=exemptRoles.some(item=>message.member?.roles.cache.has(item.role_id));
-    const matchedWords = settings.enabled && !isExempt ? findMatchedCurseWords(message.content, settings.words) : [];
+    const matchedWords = isFeatureEnabled(message.guild.id,'moderation_filters') && settings.enabled && !isExempt ? findMatchedCurseWords(message.content, settings.words) : [];
     if (matchedWords.length) {
       filteredMessageIds.add(message.id);
       await message.delete().catch(() => null);

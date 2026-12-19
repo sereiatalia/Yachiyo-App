@@ -1,6 +1,6 @@
 import { query } from '../database/db.js';
 
-export const FEATURES = ['activity', 'welcome', 'backups'];
+export const FEATURES = ['activity', 'welcome', 'backups', 'games', 'confessions', 'auto_react', 'moderation_filters', 'pza'];
 const disabled = new Map();
 
 export async function loadGuildFeatures() {

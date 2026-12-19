@@ -1,6 +1,7 @@
 import {ActionRowBuilder,ButtonBuilder,ButtonStyle,EmbedBuilder,StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,TextInputStyle,PermissionFlagsBits} from 'discord.js';
 import {createReactionRolePanel,getReactionRolePanels,getReactionRolePanel,addReactionRoleOption,removeReactionRoleOption,setReactionRolePanelMessage} from './reactionRoleService.js';
 import {fileURLToPath} from 'node:url';
+import {fetchOwnedPanel} from './panelMessage.js';
 export const PZA_TITLE='PIXEL ZOMBIE ARENA · CHOOSE YOUR CLASS';
 export const PZA_DESCRIPTION='React below to receive a class role.\nRemove your reaction to remove the role. You can choose more than one class.';
 export const PZA_CLASSES=['Survivor','Marksman','Technician','Medic','Demolitionist','Cryo','Plague Doctor','Brawler','Sentinel','Titan','Necromancer','Ninja','Tidecaller','Mechanist','Frostbreaker','Dragon Slayer','Spirit Hunter'];
@@ -49,7 +50,7 @@ export async function ensurePzaRoles(guild,{createMissing=true}={}){
 }
 async function publish(panel,guild,client){
  const channel=await guild.channels.fetch(panel.channel_id);if(!channel?.isTextBased()||!channel.messages)throw new Error('Choose an available text channel.');
- const old=panel.message_id?await channel.messages.fetch(panel.message_id).catch(()=>null):null;
+ const old=await fetchOwnedPanel(channel,panel.message_id);
  if(old){if(old.author.id!==client.user.id)throw new Error('This message does not belong to Yachiyo.');await syncPzaReactions(panel,guild,old);}
  else{const sent=await channel.send(pzaPanel(panel,guild));await setReactionRolePanelMessage(panel.id,sent.id);await syncPzaReactions(panel,guild,sent);}
 }
