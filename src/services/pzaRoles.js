@@ -7,12 +7,13 @@ export const PZA_CLASSES=['Survivor','Marksman','Technician','Medic','Demolition
 // Each role uses a representative accent from its actual class icon.
 export const PZA_COLORS={Survivor:0x89919e,Marksman:0xe05d70,Technician:0xf2ab4e,Medic:0x65ce5b,Demolitionist:0xff9745,Cryo:0x9eeafa,'Plague Doctor':0x63c7bf,Brawler:0xffda59,Sentinel:0xe6b849,Titan:0x719877,Necromancer:0xb65aff,Ninja:0xb83b62,Tidecaller:0x40c5ce,Mechanist:0xff384f,Frostbreaker:0x86c8fa,'Dragon Slayer':0xe8c9a4,'Spirit Hunter':0x9cdb4e};
 const slug=name=>name.toLowerCase().replaceAll(' ','_');
+export const pzaEmojiName=name=>'pza_v2_'+slug(name);
 const row=(...items)=>new ActionRowBuilder().addComponents(...items);
 const button=(id,label,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 const locks=new Set();
 let emojiJob;
 export function ensurePzaEmojis(client){
- return emojiJob??=(async()=>{const emojis=await client.application.emojis.fetch();for(const name of PZA_CLASSES){const key='pza_'+slug(name);if(!emojis.some(e=>e.name===key)){const e=await client.application.emojis.create({name:key,attachment:fileURLToPath(new URL('../../assets/pza/'+slug(name)+'.png',import.meta.url))});emojis.set(e.id,e);}}return emojis;})().catch(error=>{emojiJob=null;throw error;});
+ return emojiJob??=(async()=>{const emojis=await client.application.emojis.fetch();for(const name of PZA_CLASSES){const key=pzaEmojiName(name);if(!emojis.some(e=>e.name===key)){const e=await client.application.emojis.create({name:key,attachment:fileURLToPath(new URL('../../assets/pza/'+slug(name)+'.png',import.meta.url))});emojis.set(e.id,e);}}return emojis;})().catch(error=>{emojiJob=null;throw error;});
 }
 const label=(guild,option)=>(guild.roles.cache.get(option.role_id)?.name??'Deleted class').replace(/^PZA · /,'');
 export function pzaPanel(panel,guild){
@@ -68,7 +69,7 @@ export async function handlePza(interaction){
  const {roles}=await ensurePzaRoles(i.guild);
  const existing=(await getReactionRolePanels(i.guildId)).find(p=>p.title===PZA_TITLE&&p.channel_id===channel.id);if(existing)return await i.editReply(manager(await getReactionRolePanel(existing.id,i.guildId),i.guild)),true;
  const emojis=await ensurePzaEmojis(i.client);const panel=await createReactionRolePanel(i.guildId,channel.id,PZA_TITLE,PZA_DESCRIPTION,0xb59cdb);
- for(const name of PZA_CLASSES){const role=roles.get(name),emoji=emojis.find(e=>e.name==='pza_'+slug(name));await addReactionRoleOption(panel.id,role.id,emoji.toString());}
+ for(const name of PZA_CLASSES){const role=roles.get(name),emoji=emojis.find(e=>e.name===pzaEmojiName(name));await addReactionRoleOption(panel.id,role.id,emoji.toString());}
  return await i.editReply(manager(await getReactionRolePanel(panel.id,i.guildId),i.guild)),true;
  }finally{locks.delete(key);}}
  const panel=await getReactionRolePanel(action==='manage'?i.values[0]:id,i.guildId);if(!panel||panel.title!==PZA_TITLE)throw new Error('This class panel no longer exists.');
