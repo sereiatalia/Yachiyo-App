@@ -2,7 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 process.env.DATABASE_URL='postgresql://localhost/yachiyo_test';
 const {db}=await import('../src/database/db.js');
-const {handlePza,pzaPanel,PZA_TITLE,PZA_CLASSES}=await import('../src/services/pzaRoles.js');
+const {handlePza,pzaPanel,PZA_TITLE,PZA_CLASSES,PZA_COLORS,ensurePzaRoles}=await import('../src/services/pzaRoles.js');
+const {Collection}=await import('discord.js');
+test('class creator assigns rarity colors, reuses roles and refuses unsafe existing roles',async()=>{
+ const cache=new Collection(),writes=[];const guild={id:'colors',members:{fetchMe:async()=>({permissions:{has:()=>true}})},roles:{cache,fetch:async()=>cache,create:async options=>{assert.deepEqual(options.permissions,[]);const role={id:String(cache.size+1),guild,name:options.name,color:options.color,editable:true,managed:false,permissions:{bitfield:0n},setColor:async color=>{role.color=color;writes.push(role.id);}};cache.set(role.id,role);return role;}}};
+ const first=await ensurePzaRoles(guild);assert.equal(first.created,17);assert.equal(first.roles.get('Medic').color,0x62a9ff);assert.equal(first.roles.get('Ninja').color,0xffca52);assert.equal(new Set(Object.values(PZA_COLORS)).size,5);
+ first.roles.get('Marksman').color=0;const second=await ensurePzaRoles(guild);assert.equal(second.created,0);assert.equal(second.updated,1);assert.equal(cache.size,17);assert.equal(writes.length,1);assert.equal((await ensurePzaRoles(guild)).updated,0);
+ first.roles.get('Survivor').permissions.bitfield=8n;await assert.rejects(ensurePzaRoles(guild),/no permissions/);assert.equal(cache.size,17);
+ const replies=[];await handlePza({guild,guildId:guild.id,isChatInputCommand:()=>true,commandName:'pzarolescreate',memberPermissions:{has:()=>false},reply:async p=>replies.push(p)});assert.match(replies[0].content,/administrators/);
+});
 test('PZA keeps exact copy and all 17 classes in a single editable panel',()=>{
  const options=PZA_CLASSES.map((name,n)=>({role_id:String(n),emoji:'<:pza_icon:123456789012345678>'}));const guild={roles:{cache:new Map(PZA_CLASSES.map((name,n)=>[String(n),{name:'PZA · '+name}]))}};
  const result=pzaPanel({id:'1',options},guild),embed=result.embeds[0].toJSON();assert.equal(embed.title,PZA_TITLE);assert.equal(embed.footer,undefined);assert.equal(embed.description.split('\n').length,20);assert.ok(embed.description.endsWith('Spirit Hunter'));assert.equal(result.components[0].toJSON().components[0].custom_id,'pza:choose:1');

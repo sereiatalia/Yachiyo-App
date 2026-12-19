@@ -4,6 +4,8 @@ import {fileURLToPath} from 'node:url';
 export const PZA_TITLE='PIXEL ZOMBIE ARENA · CHOOSE YOUR CLASS';
 export const PZA_DESCRIPTION='Select one or more classes below.\nYou can change your selection anytime.';
 export const PZA_CLASSES=['Survivor','Marksman','Technician','Medic','Demolitionist','Cryo','Plague Doctor','Brawler','Sentinel','Titan','Necromancer','Ninja','Tidecaller','Mechanist','Frostbreaker','Dragon Slayer','Spirit Hunter'];
+// Colors follow the rarity bars in the game's class list.
+export const PZA_COLORS=Object.fromEntries(PZA_CLASSES.map((name,index)=>[name,index===0?0x9ca3af:index===1?0x78cd68:index<4?0x62a9ff:index<8?0xb574ff:0xffca52]));
 const slug=name=>name.toLowerCase().replaceAll(' ','_');
 const row=(...items)=>new ActionRowBuilder().addComponents(...items);
 const button=(id,label,style=ButtonStyle.Secondary)=>new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
@@ -19,6 +21,16 @@ export function pzaPanel(panel,guild){
 }
 function manager(panel,guild){return {content:`**PZA role setup** · <#${panel.channel_id}>\nAdd or update a class using its role and emoji. Publish to update the same public panel.`,embeds:pzaPanel(panel,guild).embeds,components:[row(button('pza:edit:'+panel.id,'Add / update class'),button('pza:remove:'+panel.id,'Remove class'),button('pza:publish:'+panel.id,'Publish panel',ButtonStyle.Success))],allowedMentions:{parse:[]}};}
 function safeRole(role){return role&&role.editable&&!role.managed&&role.id!==role.guild.id&&role.permissions.bitfield===0n;}
+export async function ensurePzaRoles(guild){
+ const key='roles:'+guild.id;if(locks.has(key))throw new Error('Class roles are already being updated. Please wait.');locks.add(key);
+ try{
+  const me=await guild.members.fetchMe();if(!me.permissions.has(PermissionFlagsBits.ManageRoles))throw new Error('Yachiyo needs Manage Roles, with her role above the class roles.');
+  await guild.roles.fetch();const roles=new Map();let created=0,updated=0;
+  for(const name of PZA_CLASSES){const role=guild.roles.cache.find(r=>r.name==='PZA · '+name);if(role&&!safeRole(role))throw new Error(`Cannot update PZA · ${name}. It must have no permissions and sit below Yachiyo's role.`);if(role)roles.set(name,role);}
+  for(const name of PZA_CLASSES){let role=roles.get(name);if(!role){role=await guild.roles.create({name:'PZA · '+name,color:PZA_COLORS[name],permissions:[],reason:'PZA class roles'});roles.set(name,role);created++;}else if(role.color!==PZA_COLORS[name]){await role.setColor(PZA_COLORS[name],'Match Pixel Zombie Arena class rarity');updated++;}}
+  return {roles,created,updated};
+ }finally{locks.delete(key);}
+}
 async function publish(panel,guild,client){
  const channel=await guild.channels.fetch(panel.channel_id);if(!channel?.isTextBased()||!channel.messages)throw new Error('Choose an available text channel.');
  const old=panel.message_id?await channel.messages.fetch(panel.message_id).catch(()=>null):null;
@@ -26,21 +38,26 @@ async function publish(panel,guild,client){
  else{const sent=await channel.send(pzaPanel(panel,guild));await setReactionRolePanelMessage(panel.id,sent.id);}
 }
 export async function handlePza(interaction){
- const i=interaction,command=i.isChatInputCommand()&&i.commandName==='pzarolesetup';if(!command&&!i.customId?.startsWith('pza:'))return false;
+ const i=interaction,command=i.isChatInputCommand()&&['pzarolesetup','pzarolescreate'].includes(i.commandName);if(!command&&!i.customId?.startsWith('pza:'))return false;
  const [_,action,id]=i.customId?.split(':')??[];
  try{
  if(!i.guild)throw new Error('Use this in a server.');
  const memberAction=['choose','save'].includes(action);
  if(!memberAction&&!i.memberPermissions?.has(PermissionFlagsBits.Administrator))throw new Error('Only server administrators can edit this panel.');
+ if(command&&i.commandName==='pzarolescreate'){
+  await i.deferReply({ephemeral:true});const result=await ensurePzaRoles(i.guild);
+  await i.editReply({content:`All **17 PZA class roles** are ready.\nCreated: **${result.created}** · Colors updated: **${result.updated}**\n\nGray · Survivor\nGreen · Marksman\nBlue · Technician, Medic\nPurple · Demolitionist, Cryo, Plague Doctor, Brawler\nGold · Sentinel, Titan, Necromancer, Ninja, Tidecaller, Mechanist, Frostbreaker, Dragon Slayer, Spirit Hunter\n\nUse \`/pzarolesetup\` to manage the class panel.`,allowedMentions:{parse:[]}});return true;
+ }
  if(command){
  await i.deferReply({ephemeral:true});const channel=i.options.getChannel('channel');
  if(!channel){const panels=(await getReactionRolePanels(i.guildId)).filter(p=>p.title===PZA_TITLE);if(!panels.length)return await i.editReply('Run `/pzarolesetup channel:#your-channel` to create your class panel.'),true;
  return await i.editReply({content:'Choose a class panel to edit.',components:[row(new StringSelectMenuBuilder().setCustomId('pza:manage').setPlaceholder('Choose a panel').addOptions(panels.slice(0,25).map(p=>({label:'PZA · '+(i.guild.channels.cache.get(p.channel_id)?.name??p.channel_id),value:String(p.id)}))))]}),true;}
  const key='setup:'+i.guildId;if(locks.has(key))throw new Error('Class setup is already running. Please wait.');locks.add(key);
  try{if(!channel.isTextBased()||!channel.messages)throw new Error('Choose a text channel.');const me=await i.guild.members.fetchMe();if(!me.permissions.has(PermissionFlagsBits.ManageRoles))throw new Error('Yachiyo needs Manage Roles.');if(!channel.permissionsFor(me)?.has([PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.EmbedLinks,PermissionFlagsBits.ReadMessageHistory]))throw new Error('Yachiyo needs View Channel, Send Messages, Embed Links and Read Message History in that channel.');
+ const {roles}=await ensurePzaRoles(i.guild);
  const existing=(await getReactionRolePanels(i.guildId)).find(p=>p.title===PZA_TITLE&&p.channel_id===channel.id);if(existing)return await i.editReply(manager(await getReactionRolePanel(existing.id,i.guildId),i.guild)),true;
- const emojis=await ensurePzaEmojis(i.client);await i.guild.roles.fetch();const panel=await createReactionRolePanel(i.guildId,channel.id,PZA_TITLE,PZA_DESCRIPTION,0xb59cdb);
- for(const name of PZA_CLASSES){let role=i.guild.roles.cache.find(r=>r.name==='PZA · '+name&&safeRole(r));if(!role)role=await i.guild.roles.create({name:'PZA · '+name,permissions:[],reason:'PZA class selection'});const emoji=emojis.find(e=>e.name==='pza_'+slug(name));await addReactionRoleOption(panel.id,role.id,emoji.toString());}
+ const emojis=await ensurePzaEmojis(i.client);const panel=await createReactionRolePanel(i.guildId,channel.id,PZA_TITLE,PZA_DESCRIPTION,0xb59cdb);
+ for(const name of PZA_CLASSES){const role=roles.get(name),emoji=emojis.find(e=>e.name==='pza_'+slug(name));await addReactionRoleOption(panel.id,role.id,emoji.toString());}
  return await i.editReply(manager(await getReactionRolePanel(panel.id,i.guildId),i.guild)),true;
  }finally{locks.delete(key);}}
  const panel=await getReactionRolePanel(action==='manage'?i.values[0]:id,i.guildId);if(!panel||panel.title!==PZA_TITLE)throw new Error('This class panel no longer exists.');
