@@ -72,6 +72,7 @@ export function buildHelpView(category='start') {
   return {embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('YACHIYO COMMAND CENTER').setDescription(current.body).setFooter({text:'Choose a category below to explore Yachiyo’s commands.'})],components:[new ActionRowBuilder().addComponents(menu)]};
 }
 export const commands = [
+  new SlashCommandBuilder().setName('pzarolesetup').setDescription('Create or edit the Pixel Zombie Arena class role panel.').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setDMPermission(false).addChannelOption(o=>o.setName('channel').setDescription('Channel for a new panel; omit to edit an existing panel').addChannelTypes(ChannelType.GuildText)),
   new SlashCommandBuilder().setName('ping').setDescription('Check whether Yachiyo is online.'),
   new SlashCommandBuilder().setName('help').setDescription('Open Yachiyo’s command center.'),
   new SlashCommandBuilder().setName('yachiyo').setDescription('Open the Yachiyo website dashboard.'),

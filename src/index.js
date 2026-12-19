@@ -1,3 +1,4 @@
+import {handlePza,ensurePzaEmojis} from './services/pzaRoles.js';
 import 'dotenv/config';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -669,6 +670,7 @@ const activityRewardTimer = setInterval(() => {
 activityRewardTimer.unref?.();
 
 client.once('ready', async () => {
+  ensurePzaEmojis(client).then(e=>console.log('[PZA] Class emojis ready')).catch(e=>console.error('[PZA_EMOJIS]',e.message));
   try {
     const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
     if (configuredGuildIds.length) {
@@ -1370,6 +1372,7 @@ client.on('interactionCreate', async interaction => {
   if (isGuildPaused(interaction.guildId) && !(interaction.isChatInputCommand() && ['yachiyo-mode','vc-join','temp-vc-setup','temp-vc-panel','my-voice','my-vc','setup','diagnose','features','backup'].includes(interaction.commandName)) && !(interaction.isButton() && interaction.customId.startsWith('temp_vc_')) && !(interaction.isModalSubmit() && interaction.customId.startsWith('temp_vc_')) && !(interaction.isUserSelectMenu() && interaction.customId.startsWith('temp_vc_'))) {
     return interaction.reply({content:'Yachiyo is in VC-only mode here. An admin can use `/yachiyo-mode on` to restore all features.',ephemeral:true}).catch(error=>console.error('[PAUSED_INTERACTION]',error));
   }
+  if (await handlePza(interaction)) return;
   if (interaction.isButton() && interaction.customId.startsWith('activity_leaderboard:')) {
     if (!isFeatureEnabled(interaction.guildId,'activity')) return interaction.reply({content:'Leaderboards are off in this server.',ephemeral:true});
     const type = interaction.customId.split(':').at(-1) === 'voice' ? 'voice' : 'chat';
