@@ -57,3 +57,5 @@ export async function deleteTempVoiceChannel(channelId) {
   await query('DELETE FROM temp_voice_guests WHERE channel_id=$1',[channelId]);
   await query('DELETE FROM temp_voice_channels WHERE channel_id=$1', [channelId]);
 }
+
+export async function listTempVoiceChannels() { await ensureTables(); return (await query('SELECT * FROM temp_voice_channels')).rows; }

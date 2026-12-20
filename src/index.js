@@ -1,3 +1,4 @@
+import { tempVoiceControls, tempVoicePrivacyControls, tempVoicePanel, tempVoiceInfo, privacyDescription, refreshTempVoiceWelcome } from './ui/tempVoice.js';
 import { manageGiveaway } from './services/giveawayLifecycle.js';
 import { handleServerTools } from './commands/serverTools.js';
 import { interactionFeature } from './services/interactionFeatures.js';
@@ -37,7 +38,7 @@ import { matchingRewardAnnouncements } from './services/rewardAnnouncementServic
 import { buildActivityLeaderboardEmbed, activityLeaderboardButtons } from './ui/activityLeaderboard.js';
 import { getTruthOrDareSettings, saveTruthOrDarePanel, randomTruthOrDare, SAFE_TRUTHS, SAFE_DARES } from './services/truthOrDareService.js';
 import { getAutoReacts } from './services/autoReactService.js';
-import { getTempVoiceSettings, saveTempVoicePanel, createTempVoiceChannel, getTempVoiceChannel, getTempVoiceForOwner, getTempVoicePreference, saveTempVoicePreference, addTempVoiceGuest, removeTempVoiceGuest, listTempVoiceGuests, deleteTempVoiceChannel } from './services/tempVoiceService.js';
+import { listTempVoiceChannels, getTempVoiceSettings, saveTempVoicePanel, createTempVoiceChannel, getTempVoiceChannel, getTempVoiceForOwner, getTempVoicePreference, saveTempVoicePreference, addTempVoiceGuest, removeTempVoiceGuest, listTempVoiceGuests, deleteTempVoiceChannel } from './services/tempVoiceService.js';
 import { getSpamSettings, recordSpamWarning, resetSpamWarnings } from './services/spamService.js';
 import { isGuildPaused, loadPausedGuilds } from './services/botPauseService.js';
 import { isFeatureEnabled, guildFeatures, loadGuildFeatures } from './services/guildFeatureService.js';
@@ -478,28 +479,6 @@ async function checkRapidSpam(message) {
   return true;
 }
 
-function tempVoiceControls() {
-  return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('temp_vc_rename').setLabel('Edit name').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('temp_vc_status').setLabel('Edit status').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('temp_vc_privacy').setLabel('Room privacy').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('temp_vc_guests').setLabel('Guest access').setStyle(ButtonStyle.Secondary)
-  );
-}
-function tempVoicePrivacyControls() {
-  return [
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('temp_vc_lock').setLabel('Lock room').setStyle(ButtonStyle.Danger),
-      new ButtonBuilder().setCustomId('temp_vc_unlock').setLabel('Unlock room').setStyle(ButtonStyle.Success),
-      new ButtonBuilder().setCustomId('temp_vc_hide').setLabel('Hide room').setStyle(ButtonStyle.Secondary),
-      new ButtonBuilder().setCustomId('temp_vc_show').setLabel('Show room').setStyle(ButtonStyle.Secondary)
-    ),
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('temp_vc_limit').setLabel('Set user limit').setStyle(ButtonStyle.Primary),
-      new ButtonBuilder().setCustomId('temp_vc_unlimit').setLabel('Remove user limit').setStyle(ButtonStyle.Secondary)
-    )
-  ];
-}
 function tempVoiceGuestControls() {
   return [
     new ActionRowBuilder().addComponents(new UserSelectMenuBuilder().setCustomId('temp_vc_guest_add').setPlaceholder('Choose a member to allow').setMinValues(1).setMaxValues(1)),
@@ -507,6 +486,8 @@ function tempVoiceGuestControls() {
   ];
 }
 async function findOwnedTempVoice(interaction) {
+  const room = await getTempVoiceChannel(interaction.channelId);
+  if (room && room.owner_id !== interaction.user.id) return null;
   const record = await getTempVoiceForOwner(interaction.guildId, interaction.user.id);
   const channel = record ? await interaction.guild.channels.fetch(record.channel_id).catch(() => null) : null;
   if (!channel?.isVoiceBased()) { if (record) await deleteTempVoiceChannel(record.channel_id); return null; }
@@ -525,16 +506,7 @@ async function createTempVoiceForMember(guild, member, settings) {
     await channel.send({
       content:'<@'+member.id+'>',
       allowedMentions:{users:[member.id]},
-      embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('୨୧ Your temporary VC is ready').setDescription(
-        '♡ Welcome to your room! Open **`/my-voice`** any time to manage it.\n\n' +
-        '**Room settings**\n' +
-        '✦ Change the channel name or its status. Your name is saved and reused the next time you make a room.\n' +
-        '✦ **Lock / unlock** controls who can join; **hide / show** controls who can see the room.\n' +
-        '✦ Set a member limit, or remove it to make the room unlimited.\n\n' +
-        '**Guest access**\n' +
-        '♡ Allow specific members into your room, or remove their special access whenever you like.\n\n' +
-        'A little note: the room is temporary and will be deleted **10 seconds after it becomes empty**.'
-      ).setFooter({text:'Yachiyo • temporary voice room'})]
+      ...tempVoicePanel(channel.id)
     }).catch(error => console.error('[TEMP_VC_WELCOME]', error));
   }
   await member.voice.setChannel(channel, 'Moving member into their temporary VC');
@@ -547,7 +519,7 @@ function scheduleTempVoiceDeletion(channel) {
     const fresh = await channel.guild.channels.fetch(channel.id).catch(() => null);
     if (!fresh?.isVoiceBased() || fresh.members.size) return;
     await deleteTempVoiceChannel(fresh.id).catch(console.error);
-    await fresh.delete('Temporary voice channel was empty for 15 seconds').catch(console.error);
+    await fresh.delete('Temporary voice channel was empty for 10 seconds').catch(console.error);
     tempVoiceDeleteTimers.delete(channel.id);
   }, 10_000));
 }
@@ -676,6 +648,12 @@ const activityRewardTimer = setInterval(() => {
 activityRewardTimer.unref?.();
 
 client.once('ready', async () => {
+  (async () => {
+    for (const room of await listTempVoiceChannels()) {
+      const channel = await client.channels.fetch(room.channel_id).catch(() => null);
+      if (channel?.isVoiceBased()) await refreshTempVoiceWelcome(channel).catch(error => console.error('[TEMP_VC_PANEL]',error.message));
+    }
+  })().catch(error => console.error('[TEMP_VC_PANEL]',error.message));
   ensurePzaEmojis(client).then(e=>console.log('[PZA] Class emojis ready')).catch(e=>console.error('[PZA_EMOJIS]',e.message));
   try {
     const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
@@ -844,13 +822,14 @@ async function sendGenshinProfile(interaction, user, ephemeral = true) {
 client.on('tempVoicePanelRefresh', guildId => withPanelLock('tempVoicePanelRefresh:'+guildId, async () => {
   const settings = await getTempVoiceSettings(guildId).catch(() => null); if (!settings) return;
   const channel = await client.channels.fetch(settings.panel_channel_id).catch(() => null); if (!channel?.isTextBased()) return;
-  const panel = await editOrCreatePanel(channel, settings.panel_message_id, {embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('୨୧ Create your own VC').setDescription('Join the voice channel below to create a room just for you. Use `/my-voice` to customize it; Yachiyo remembers your chosen name for next time. Empty rooms disappear **10 seconds after they become empty**.').setFooter({text:'Yachiyo • temporary voice rooms'})],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('temp_vc_create').setLabel('Create your own VC').setStyle(ButtonStyle.Primary))]});
+  const panel = await editOrCreatePanel(channel, settings.panel_message_id, {embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('୨୧ Create your own VC').setDescription('Join the voice channel below to create a room just for you. Use the buttons in your room’s chat to customize it; Yachiyo remembers your chosen name for next time. Empty rooms disappear **10 seconds after they become empty**.').setFooter({text:'Yachiyo • temporary voice rooms'})],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('temp_vc_create').setLabel('Create your own VC').setStyle(ButtonStyle.Primary))]});
   await saveTempVoicePanel(guildId, panel.id);
 }).catch(error=>{console.error(error);return false;}));
 client.on('tempVoiceControlsRequest', async interaction => {
   const channel = await findOwnedTempVoice(interaction);
   if (!channel) return interaction.reply({content:'You do not have an active temporary voice channel. Create one from the panel first.',ephemeral:true});
-  return interaction.reply({content:'♡ **Your voice room:** '+channel+'\nYour saved room name will be reused next time. Choose a setting below:',components:[tempVoiceControls()],ephemeral:true});
+  refreshTempVoiceWelcome(channel).catch(error => console.error('[TEMP_VC_PANEL]',error));
+  return interaction.reply({...tempVoicePanel(channel.id),ephemeral:true});
 });
 async function createServerInfoEmbed(guild, info) {
   const owner=await guild.fetchOwner().catch(()=>null);
@@ -1390,18 +1369,19 @@ client.on('interactionCreate', async interaction => {
   if (interaction.isModalSubmit() && interaction.customId.startsWith('quiz_answer_modal:')) { const [,sessionId,round]=interaction.customId.split(':'), session=await getActiveQuiz(interaction.guildId,interaction.channelId); if(!session || String(session.id)!==sessionId) return interaction.reply({content:'This Quiz Bee is no longer active.',ephemeral:true}); const result=await answerQuiz(session.id,Number(round),interaction.user.id,interaction.fields.getTextInputValue('answer')); if(!result) return interaction.reply({content:'That round already has a winner.',ephemeral:true}); if(result.wrong) return interaction.reply({content:'Not quite—your answer was not correct. Try again while the round is open.',ephemeral:true}); const players=await getPlayers(session.id); await interaction.reply({embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('✦ Correct answer!').setDescription('<@'+interaction.user.id+'> was first and earned **1 point**.\n\nAnswer: **'+result.answer+'**\n\n'+players.map((p,i)=>`${i<3?['🥇','🥈','🥉'][i]:'✦'} <@${p.user_id}> — **${p.score}**`).join('\n'))]}); if(Number(round)<Number(session.rounds)) setTimeout(()=>publishQuizRound({...session,current_round:Number(round)}).catch(console.error),2500); else setTimeout(()=>finishQuiz(session.id).catch(console.error),2500); return; }
   if (interaction.isButton() && interaction.customId === 'server_shop_inventory') return interaction.reply({content:'Use `/server-inventory` to view your purchased server roles.',ephemeral:true});
   if (interaction.isButton() && interaction.customId === 'server_shop_unequip_premium') { const settings=await getShopSettings(interaction.guildId); const owned=await listPurchases(interaction.guildId,interaction.user.id); let removed=0; if(settings.one_premium_only) for(const item of owned) if(item.premium && interaction.member.roles.cache.has(item.role_id)) { await interaction.member.roles.remove(item.role_id,'Member unequipped premium shop role'); removed++; } return interaction.reply({content:removed?'Unequipped your premium role. You can now equip another premium role from your inventory.':'You do not currently have an equipped premium role.',ephemeral:true}); }
+  if (interaction.isButton() && interaction.customId === 'temp_vc_info') return interaction.reply({embeds:[tempVoiceInfo()],ephemeral:true});
   if (interaction.isButton() && interaction.customId === 'temp_vc_create') {
     return interaction.reply({content:'Join the configured **Create your own VC** voice channel to receive your room.',ephemeral:true});
   }
   if (interaction.isButton() && (interaction.customId === 'temp_vc_privacy' || interaction.customId === 'temp_vc_guests')) {
     const channel = await findOwnedTempVoice(interaction);
-    if (!channel) return interaction.reply({content:'Your voice room is no longer active.',ephemeral:true});
-    if (interaction.customId === 'temp_vc_privacy') return interaction.reply({content:'୨୧ **Room privacy and capacity**\nLock or unlock who can join, hide or show your room, and set its member limit. The limit prevents new joins; it will not remove people already inside. Members with **Move Members** or **Administrator** permission may bypass Discord’s limit.',components:tempVoicePrivacyControls(),ephemeral:true});
+    if (!channel) return interaction.reply({content:'Only the owner of an active room can use these controls.',ephemeral:true});
+    if (interaction.customId === 'temp_vc_privacy') return interaction.reply({embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('Room privacy').setDescription(privacyDescription)],components:tempVoicePrivacyControls(),ephemeral:true});
     return interaction.reply({content:'୨୧ **Guest access**\nChoose a member to allow into your room, or select a guest to remove their access.',components:tempVoiceGuestControls(),ephemeral:true});
   }
   if (interaction.isButton() && ['temp_vc_lock','temp_vc_unlock','temp_vc_hide','temp_vc_show','temp_vc_unlimit'].includes(interaction.customId)) {
     const channel = await findOwnedTempVoice(interaction);
-    if (!channel) return interaction.reply({content:'Your voice room is no longer active.',ephemeral:true});
+    if (!channel) return interaction.reply({content:'Only the owner of an active room can use these controls.',ephemeral:true});
     const action = interaction.customId;
     try {
       if (action === 'temp_vc_unlimit') {
@@ -1434,7 +1414,7 @@ client.on('interactionCreate', async interaction => {
   }
   if (interaction.isButton() && interaction.customId === 'temp_vc_limit') {
     const channel = await findOwnedTempVoice(interaction);
-    if (!channel) return interaction.reply({content:'Your voice room is no longer active.',ephemeral:true});
+    if (!channel) return interaction.reply({content:'Only the owner of an active room can use these controls.',ephemeral:true});
     const modal = new ModalBuilder().setCustomId('temp_vc_save_limit').setTitle('Set your room limit');
     const input = new TextInputBuilder().setCustomId('limit').setLabel('Member limit (1–99, or 0 for unlimited)').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(2).setValue(String(channel.userLimit||0)).setPlaceholder('Stops new joins; existing members stay connected');
     modal.addComponents(new ActionRowBuilder().addComponents(input));
@@ -1586,7 +1566,7 @@ client.on('interactionCreate', async interaction => {
   }
   if (interaction.isUserSelectMenu() && ['temp_vc_guest_add','temp_vc_guest_remove'].includes(interaction.customId)) {
     const channel = await findOwnedTempVoice(interaction);
-    if (!channel) return interaction.reply({content:'Your voice room is no longer active.',ephemeral:true});
+    if (!channel) return interaction.reply({content:'Only the owner of an active room can use these controls.',ephemeral:true});
     const guestId=interaction.values[0];
     if(guestId===interaction.user.id) return interaction.reply({content:'You already have access to your own room.',ephemeral:true});
     const guest=await interaction.guild.members.fetch(guestId).catch(()=>null);

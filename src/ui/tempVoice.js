@@ -1,0 +1,53 @@
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+
+const button = (id, label, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId('temp_vc_' + id).setLabel(label).setStyle(style);
+export function tempVoiceControls() {
+  return new ActionRowBuilder().addComponents(
+    button('rename', 'Edit name', ButtonStyle.Primary), button('status', 'Edit status'),
+    button('privacy', 'Room privacy'), button('guests', 'Guest access'), button('info', 'INFO')
+  );
+}
+export function tempVoicePrivacyControls() {
+  return [
+    new ActionRowBuilder().addComponents(button('limit', 'SET UL', ButtonStyle.Primary), button('unlimit', 'REMOVE UL')),
+    new ActionRowBuilder().addComponents(button('lock', 'LOCK ROOM', ButtonStyle.Danger), button('unlock', 'UNLOCK ROOM', ButtonStyle.Success)),
+    new ActionRowBuilder().addComponents(button('hide', 'HIDE ROOM'), button('show', 'SHOW ROOM'))
+  ];
+}
+export const privacyDescription = [
+  '**SET UL** — Set User Limit: choose how many people can join (1–99).',
+  '**REMOVE UL** — Remove User Limit: allow unlimited members.',
+  '**LOCK ROOM** — Stop new joins. People already inside stay connected.',
+  '**UNLOCK ROOM** — Restore normal joining permissions.',
+  '**HIDE ROOM** — Hide the room from other members. Allowed guests can still see it.',
+  '**SHOW ROOM** — Restore normal room visibility.',
+  '', 'Limits do not kick anyone. Administrators and members with Move Members may bypass the limit.'
+].join('\n');
+export function tempVoiceInfo() {
+  return new EmbedBuilder().setColor(0xf3a6c7).setTitle('Your voice room · INFO').setDescription([
+    '**Edit name** — Rename your room. Your chosen name is saved for next time.',
+    '**Edit status** — Change the short status shown on your voice channel.',
+    '**Room privacy** — Set a user limit, lock joining, or hide your room.',
+    '**Guest access** — Give a member special access or remove it. Locking the room also stops guests from joining until you unlock it or allow them again.',
+    '', '**Only the room owner can change settings.**',
+    'The room and its chat are deleted **10 seconds after everyone leaves**. A new room starts with a new chat.',
+    'Use the buttons in your room chat, or `/my-voice` to reopen the controls.'
+  ].join('\n\n'));
+}
+export function tempVoicePanel(channelId) {
+  return {
+    embeds: [new EmbedBuilder().setColor(0xf3a6c7).setTitle('Your voice room').setDescription(
+      `<#${channelId}>\n\nChoose a button below to manage your room.\nOnly the room owner can change settings.\n\nClick **INFO** for help. This room is deleted **10 seconds after everyone leaves**.`
+    )],
+    components: [tempVoiceControls()]
+  };
+}
+
+// Existing rooms predate panel IDs: only edit a recognized welcome in the latest 100 messages.
+export async function refreshTempVoiceWelcome(channel) {
+  if (!channel.messages?.fetch) return;
+  const messages = await channel.messages.fetch({limit:100});
+  const welcome = messages.find(message => message.author.id === channel.client.user.id &&
+    message.embeds.some(embed => ['୨୧ Your temporary VC is ready', 'Your voice room'].includes(embed.title)));
+  if (welcome) await welcome.edit({...tempVoicePanel(channel.id), allowedMentions:{parse:[]}});
+}
