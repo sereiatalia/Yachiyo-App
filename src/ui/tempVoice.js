@@ -9,8 +9,8 @@ export function tempVoiceControls() {
 }
 export function tempVoicePrivacyControls() {
   return [
-    new ActionRowBuilder().addComponents(button('limit', 'SET UL', ButtonStyle.Primary), button('unlimit', 'REMOVE UL')),
-    new ActionRowBuilder().addComponents(button('lock', 'LOCK ROOM', ButtonStyle.Danger), button('unlock', 'UNLOCK ROOM', ButtonStyle.Success)),
+    new ActionRowBuilder().addComponents(button('limit', 'SET UL', ButtonStyle.Primary), button('unlimit', 'REMOVE UL', ButtonStyle.Primary)),
+    new ActionRowBuilder().addComponents(button('lock', 'LOCK ROOM', ButtonStyle.Danger), button('unlock', 'UNLOCK ROOM', ButtonStyle.Danger)),
     new ActionRowBuilder().addComponents(button('hide', 'HIDE ROOM'), button('show', 'SHOW ROOM'))
   ];
 }
