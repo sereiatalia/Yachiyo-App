@@ -43,11 +43,19 @@ export function tempVoicePanel(channelId) {
   };
 }
 
-// Existing rooms predate panel IDs: only edit a recognized welcome in the latest 100 messages.
+// Keep legacy titles and stable button IDs recognizable across future design changes.
 export async function refreshTempVoiceWelcome(channel) {
   if (!channel.messages?.fetch) return;
-  const messages = await channel.messages.fetch({limit:100});
-  const welcome = messages.find(message => message.author.id === channel.client.user.id &&
-    message.embeds.some(embed => ['୨୧ Your temporary VC is ready', 'Your voice room'].includes(embed.title)));
-  if (welcome) await welcome.edit({...tempVoicePanel(channel.id), allowedMentions:{parse:[]}});
+  let before;
+  for (;;) {
+    const messages = await channel.messages.fetch({limit:100, ...(before ? {before} : {}), cache:false});
+    const welcome = messages.find(message => message.author.id === channel.client.user.id &&
+      (message.embeds.some(embed => ['୨୧ Your temporary VC is ready', 'Your voice room'].includes(embed.title)) ||
+       message.components?.some(row => row.components?.some(button => button.customId === 'temp_vc_rename'))));
+    if (welcome) return welcome.edit({...tempVoicePanel(channel.id), allowedMentions:{parse:[]}});
+    if (messages.size < 100) return;
+    const oldest = messages.last().id;
+    if (!oldest || oldest === before) throw new Error('Voice panel history did not advance');
+    before = oldest;
+  }
 }

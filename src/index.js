@@ -820,6 +820,10 @@ async function sendGenshinProfile(interaction, user, ephemeral = true) {
   catch (error) { return interaction.editReply({ content: '⚠️ ' + error.message }); }
 }
 client.on('tempVoicePanelRefresh', guildId => withPanelLock('tempVoicePanelRefresh:'+guildId, async () => {
+  for (const room of (await listTempVoiceChannels()).filter(room => room.guild_id === guildId)) {
+    const active = await client.channels.fetch(room.channel_id).catch(() => null);
+    if (active?.isVoiceBased()) await refreshTempVoiceWelcome(active).catch(error => console.error('[TEMP_VC_PANEL]',error.message));
+  }
   const settings = await getTempVoiceSettings(guildId).catch(() => null); if (!settings) return;
   const channel = await client.channels.fetch(settings.panel_channel_id).catch(() => null); if (!channel?.isTextBased()) return;
   const panel = await editOrCreatePanel(channel, settings.panel_message_id, {embeds:[new EmbedBuilder().setColor(0xf3a6c7).setTitle('୨୧ Create your own VC').setDescription('Join the voice channel below to create a room just for you. Use the buttons in your room’s chat to customize it; Yachiyo remembers your chosen name for next time. Empty rooms disappear **10 seconds after they become empty**.').setFooter({text:'Yachiyo • temporary voice rooms'})],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('temp_vc_create').setLabel('Create your own VC').setStyle(ButtonStyle.Primary))]});
