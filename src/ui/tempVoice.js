@@ -17,7 +17,7 @@ export function tempVoicePrivacyControls() {
 export const privacyDescription = [
   '**SET UL** — Set User Limit: choose how many people can join (1–99).',
   '**REMOVE UL** — Remove User Limit: allow unlimited members.',
-  '**LOCK ROOM** — Stop new joins. People already inside stay connected.',
+  '**LOCK ROOM** — Stop new joins except for allowed guests. People already inside stay connected.',
   '**UNLOCK ROOM** — Restore normal joining permissions.',
   '**HIDE ROOM** — Hide the room from other members. Allowed guests can still see it.',
   '**SHOW ROOM** — Restore normal room visibility.',
@@ -28,7 +28,7 @@ export function tempVoiceInfo() {
     '**Edit name** — Rename your room. Your chosen name is saved for next time.',
     '**Edit status** — Change the short status shown on your voice channel.',
     '**Room privacy** — Set a user limit, lock joining, or hide your room.',
-    '**Guest access** — Give a member special access or remove it. Locking the room also stops guests from joining until you unlock it or allow them again.',
+    '**Guest access** — Give a member View Channel and Connect permission, even when your room is hidden or locked. Remove their guest access when you no longer want that exception. User limits still apply.',
     '', '**Only the room owner can change settings.**',
     'The room and its chat are deleted **10 seconds after everyone leaves**. A new room starts with a new chat.',
     'Use the buttons in your room chat, or `/my-voice` to reopen the controls.'

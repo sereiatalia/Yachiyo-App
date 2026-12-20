@@ -1399,7 +1399,7 @@ client.on('interactionCreate', async interaction => {
       if (lock || unlock) {
         await channel.permissionOverwrites.edit(interaction.guild.id,{Connect:lock?false:null});
         for (const guestId of await listTempVoiceGuests(interaction.guildId,channel.id)) {
-          await channel.permissionOverwrites.edit(guestId,{ViewChannel:true,Connect:lock?false:true});
+          await channel.permissionOverwrites.edit(guestId,{ViewChannel:true,Connect:true});
         }
       }
       if (hide || show) {
@@ -1577,10 +1577,9 @@ client.on('interactionCreate', async interaction => {
     if(!guest) return interaction.reply({content:'That member is no longer in this server.',ephemeral:true});
     try {
       if(interaction.customId==='temp_vc_guest_add') {
-        const locked=channel.permissionOverwrites.cache.get(interaction.guild.id)?.deny.has(PermissionFlagsBits.Connect)??false;
-        await channel.permissionOverwrites.edit(guestId,{ViewChannel:true,Connect:locked?false:true});
+        await channel.permissionOverwrites.edit(guestId,{ViewChannel:true,Connect:true});
         await addTempVoiceGuest(interaction.guildId,channel.id,guestId);
-        return interaction.reply({content:`✅ ${guest} can now see your room${locked?' and may join when you unlock it':''}.`,ephemeral:true});
+        return interaction.reply({content:`✅ ${guest} now has **View Channel** and **Connect** permission for your room, even when it is locked.`,ephemeral:true});
       }
       await channel.permissionOverwrites.delete(guestId,'Temporary VC owner removed guest access');
       await removeTempVoiceGuest(interaction.guildId,channel.id,guestId);
