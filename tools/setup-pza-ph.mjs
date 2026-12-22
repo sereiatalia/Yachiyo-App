@@ -21,7 +21,6 @@ await mkdir('/tmp/pza-ph-setup',{recursive:true});
 await writeFile('/tmp/pza-ph-setup/before-'+Date.now()+'.json',JSON.stringify(initial));
 const roleMap={};
 for(const [name,color,permissions] of spec){let role=roles.find(x=>x.name===name&&!x.managed);if(role){assert.equal(BigInt(role.permissions),permissions,'Existing role permissions differ: '+name);role=await r.patch(Routes.guildRole(G,role.id),{body:{color},reason});}else{role=await r.post(Routes.guildRoles(G),{body:{name,color,permissions:String(permissions),hoist:['Admin','Moderator','Event Host'].includes(name),mentionable:false},reason});roles.push(role);}roleMap[name]=role.id;console.log('ROLE',name);}
-await r.patch(Routes.guildRoles(G),{body:spec.map(([name],i)=>({id:roleMap[name],position:spec.length-i})),reason});
 const bits=(...ps)=>String(ps.reduce((a,b)=>a|b,0n));
 const allowStaff=[{id:me.id,type:1,allow:bits(P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.Connect,P.Speak,P.ManageChannels),deny:'0'},...['Admin','Moderator'].map(n=>({id:roleMap[n],type:0,allow:bits(P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.Connect,P.Speak),deny:'0'}))];
 const privatePerms=[{id:G,type:0,deny:bits(P.ViewChannel),allow:'0'},...allowStaff];
