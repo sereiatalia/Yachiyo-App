@@ -1702,7 +1702,7 @@ client.on('interactionCreate', async interaction => {
       if(!channel?.isTextBased()) return interaction.reply({content:'The configured confession channel is unavailable.',ephemeral:true});
       const message=await channel.send({embeds:[confessionEmbed],components:[buttons]});
       await attachConfessionMessage(row.id,channelId,message.id);
-      await sendAuditLog(client,interaction.guild,{eventType:'confession.create',actorId:interaction.user.id,targetId:channelId,data:{summary:'A new confession was submitted.',confession:content,confessionId:row.confession_number,serverName:interaction.guild?.name ?? 'this server'}});
+      await sendAuditLog(client,interaction.guild,{eventType:'confession.create',actorId:interaction.user.id,targetId:channelId,data:{senderName:interaction.member?.displayName || interaction.member?.nick || interaction.user.globalName || interaction.user.username,summary:'A new confession was submitted.',confession:content,confessionId:row.confession_number,serverName:interaction.guild?.name ?? 'this server'}});
       return interaction.reply({content:'💌 Your confession was submitted anonymously.',ephemeral:true});
     } catch(error) {
       console.error('[CONFESSION]',error);
@@ -1739,7 +1739,7 @@ client.on('interactionCreate', async interaction => {
         if(!recipient) return interaction.reply({content:'The confession sender could not be reached.',ephemeral:true});
         await recipient.send({embeds:[anonymousEmbed]}).catch(()=>null);
       }
-      await sendAuditLog(client,interaction.guild,{eventType:'confession.reply',actorId:interaction.user.id,targetId:confession.channel_id,data:{channelName:interaction.guild.channels.cache.get(confession.channel_id)?.name ?? 'confessions',summary:'An anonymous '+mode+' reply was sent for confession #'+confession.confession_number+'.',confession:content,confessionId:confession.confession_number,serverName}});
+      await sendAuditLog(client,interaction.guild,{eventType:'confession.reply',actorId:interaction.user.id,targetId:confession.channel_id,data:{senderName:interaction.member?.displayName || interaction.member?.nick || interaction.user.globalName || interaction.user.username,channelName:interaction.guild.channels.cache.get(confession.channel_id)?.name ?? 'confessions',summary:'An anonymous '+mode+' reply was sent for confession #'+confession.confession_number+'.',confession:content,confessionId:confession.confession_number,serverName}});
       return interaction.reply({content:'✅ Your anonymous reply was sent.',ephemeral:true});
     } catch(error) {
       console.error('[CONFESSION_REPLY]',error);

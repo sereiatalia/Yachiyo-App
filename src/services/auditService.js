@@ -5,7 +5,7 @@ const MAX_CONTENT = 1024;
 const LOG_TIME_ZONE = 'Asia/Manila';
 function clip(value, max = MAX_CONTENT) { const text = String(value ?? ''); return text.length > max ? text.slice(0, max - 3) + '...' : text; }
 
-function formatEvent(payload) {
+export function formatEvent(payload) {
   const data = payload.data ?? {};
   const definitions = {
     'message.delete': { title: '🗑️ Message deleted', color: 0xe74c3c },
@@ -57,6 +57,8 @@ function formatEvent(payload) {
       { name: 'Date', value: data.kickedAt ? new Date(data.kickedAt).toLocaleDateString('en-US', { timeZone: LOG_TIME_ZONE }) : new Date().toLocaleDateString('en-US', { timeZone: LOG_TIME_ZONE }), inline: false },
       { name: 'Time', value: data.kickedAt ? new Date(data.kickedAt).toLocaleTimeString('en-US', { timeZone: LOG_TIME_ZONE }) : new Date().toLocaleTimeString('en-US', { timeZone: LOG_TIME_ZONE }), inline: false }
     );
+  } else if (payload.eventType.startsWith('confession.')) {
+    embed.addFields({ name: 'Sender', value: clip(data.senderName) || 'Unknown member', inline: false });
   } else if (data.actorLabel || payload.actorId) embed.addFields({ name: data.actorLabel ?? 'Sender', value: data.actorLabel ? clip(data.actorLabel) : '<@' + payload.actorId + '>', inline: false });
   if (data.messageId && !['message.delete','message.edit'].includes(payload.eventType)) embed.addFields({ name: 'Message ID', value: '`' + data.messageId + '`', inline: false });
   if (data.authorId && !['message.delete','message.edit'].includes(payload.eventType)) embed.addFields({ name: 'Message author', value: '<@' + data.authorId + '>', inline: false });
