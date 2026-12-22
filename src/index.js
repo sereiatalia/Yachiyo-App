@@ -1,3 +1,4 @@
+import { memberWelcome } from './ui/memberWelcome.js';
 import { tempVoiceControls, tempVoicePrivacyControls, tempVoicePanel, tempVoiceInfo, privacyDescription, refreshTempVoiceWelcome } from './ui/tempVoice.js';
 import { manageGiveaway } from './services/giveawayLifecycle.js';
 import { handleServerTools } from './commands/serverTools.js';
@@ -1204,7 +1205,7 @@ client.on('guildMemberAdd', m => {
     const welcomeChannelId = settings.audit_channels?.welcome;
     if (welcomeChannelId && isFeatureEnabled(m.guild.id,'welcome')) {
       const channel = await m.guild.channels.fetch(welcomeChannelId).catch(() => null);
-      if (channel?.isTextBased()) await channel.send({ content:`🌷 Welcome <@${m.id}>! We’re happy to have you here. ♡`, allowedMentions:{ users:[m.id] } }).catch(console.error);
+      if (channel?.isTextBased()) await channel.send(memberWelcome(m)).catch(console.error);
     }
   })().catch(console.error);
   client.emit('serverInfoPanelRefresh',m.guild.id);
