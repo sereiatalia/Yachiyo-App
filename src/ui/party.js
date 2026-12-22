@@ -1,5 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, LabelBuilder, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 
+import { fileURLToPath } from 'node:url';
 export const MAX_PLAYERS = 4;
 export const PH = '1584863284476256321';
 export const INVITES = '1584873648672743470';
@@ -56,14 +57,16 @@ export async function refreshLauncher(channel) {
   const panels = messages.filter(m => m.author.id === channel.client.user.id &&
     m.components[0]?.components[0]?.customId === createId);
   let current = panels.first();
-  if (!current || current.id !== messages.first()?.id) {
-    current = await channel.send({
+  const atBottom = current && current.id === messages.first()?.id;
+  if (!atBottom || !current.embeds[0]?.image) {
+    const payload = {
       embeds:[new EmbedBuilder().setTitle('PZA PH · Find a squad').setColor(0xb77b55)
-        .setDescription('Create a party below or use `/pza party`.')],
+        .setDescription('Create a party below or use `/pza party`.').setImage('attachment://squad.png')],
+      files:[fileURLToPath(new URL('../../assets/pza-ph/squad.png', import.meta.url))],
       components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(createId)
-        .setLabel('Create party').setStyle(ButtonStyle.Primary))],
-      flags:4096
-    });
+        .setLabel('Create party').setStyle(ButtonStyle.Primary))]
+    };
+    current = atBottom ? await current.edit(payload) : await channel.send({...payload,flags:4096});
   }
   for (const old of panels.values()) {
     if (old.id !== current.id && !old.pinned && !old.reactions.cache.size) await old.delete();

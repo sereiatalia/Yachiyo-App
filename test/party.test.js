@@ -49,10 +49,18 @@ test('launcher moves only after activity and leaves rosters intact',async()=>{
   const bot={id:'bot'};
   const channel={client:{user:bot},messages:{fetch:async()=>current.clone()},send:async p=>{
     const id=String(++count);
+    assert.equal(p.embeds[0].toJSON().image.url,'attachment://squad.png');
+    await import('node:fs/promises').then(fs=>fs.access(p.files[0]));
     const m={id,author:bot,components:p.components.map(c=>({components:c.toJSON().components.map(b=>({customId:b.custom_id}))})),reactions:{cache:new Map()},delete:()=>current.delete(id)};
+    m.embeds=p.embeds.map(e=>e.toJSON());
     current=new Collection([[id,m],...current]);return m;
   }};
   await refreshLauncher(channel);
+  const original=current.first();
+  original.embeds=[];
+  original.edit=async p=>{original.embeds=p.embeds.map(e=>e.toJSON());return original;};
+  await refreshLauncher(channel);
+  assert.equal(original.embeds[0].image.url,'attachment://squad.png');
   await refreshLauncher(channel);
   assert.equal(count,1);
   current=new Collection([['roster',{author:bot,components:[{components:[{customId:'pza_party:join:5'}]}]}],...current]);
