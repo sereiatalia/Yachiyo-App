@@ -1,7 +1,8 @@
+import { startLauncher } from './ui/party.js';
 import { memberWelcome } from './ui/memberWelcome.js';
 import { tempVoiceControls, tempVoicePrivacyControls, tempVoicePanel, tempVoiceInfo, privacyDescription, refreshTempVoiceWelcome } from './ui/tempVoice.js';
 import { manageGiveaway } from './services/giveawayLifecycle.js';
-import { handleServerTools } from './commands/serverTools.js';
+import { handleServerTools, startPartyExpiry } from './commands/serverTools.js';
 import { interactionFeature } from './services/interactionFeatures.js';
 import { dailyQuestion } from './services/communityPrompts.js';
 import { queueAutoReactions, autoReactHealth } from './services/autoReactService.js';
@@ -649,6 +650,8 @@ const activityRewardTimer = setInterval(() => {
 activityRewardTimer.unref?.();
 
 client.once('ready', async () => {
+  startLauncher(client, id => !isGuildPaused(id) && isFeatureEnabled(id,'pza'));
+  startPartyExpiry(client);
   (async () => {
     for (const room of await listTempVoiceChannels()) {
       const channel = await client.channels.fetch(room.channel_id).catch(() => null);

@@ -1,3 +1,4 @@
+import { partyForm, readParty } from '../ui/party.js';
 import { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } from 'discord.js';
 import { query, db } from '../database/db.js';
 import { PZA_CLASSES, PZA_TITLE, pzaEmojiName, ensurePzaEmojis, syncPzaReactions } from '../services/pzaRoles.js';
@@ -13,10 +14,7 @@ export const serverToolCommands=[
       .addStringOption(o=>o.setName('name').setDescription('Class name').setRequired(true).setMaxLength(50))
       .addStringOption(o=>o.setName('description').setDescription('Short class description').setRequired(true).setMaxLength(150))
       .addStringOption(o=>o.setName('emoji').setDescription('Optional custom emoji or standard emoji').setMaxLength(100)))
-    .addSubcommand(s=>s.setName('party').setDescription('Recruit a group in this channel.')
-      .addStringOption(o=>o.setName('activity').setDescription('Activity or goal').setRequired(true).setMaxLength(120))
-      .addIntegerOption(o=>o.setName('slots').setDescription('Total players including you').setRequired(true).setMinValue(2).setMaxValue(20))
-      .addStringOption(o=>o.setName('classes').setDescription('Classes you are looking for (optional)').setMaxLength(150)))
+    .addSubcommand(s=>s.setName('party').setDescription('Create a scheduled party and choose allowed classes.'))
     .addSubcommandGroup(g=>g.setName('panel').setDescription('Manage published class panels.').addSubcommand(s=>s.setName('refresh').setDescription('Admin: refresh artwork/text, preserving reactions and roles.'))),
   new SlashCommandBuilder().setName('profile').setDescription('Manage your saved game profiles.').setDMPermission(false)
     .addSubcommand(s=>s.setName('unlink').setDescription('Remove your own saved game profile after confirmation.')
@@ -30,6 +28,8 @@ async function ensureTables() {
   await (ready??=(async()=>{
     await query(`CREATE TABLE IF NOT EXISTS pza_class_guide(guild_id TEXT NOT NULL,name TEXT NOT NULL,description TEXT NOT NULL,emoji TEXT,PRIMARY KEY(guild_id,name))`);
     await query(`CREATE TABLE IF NOT EXISTS pza_parties(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,channel_id TEXT NOT NULL,message_id TEXT,host_id TEXT NOT NULL,activity TEXT NOT NULL,capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND 20),wanted_classes TEXT,members JSONB NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW()+INTERVAL '24 hours')`);
+    await query("ALTER TABLE pza_parties ADD COLUMN IF NOT EXISTS play_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS class_role_ids TEXT[]");
+    await query("CREATE INDEX IF NOT EXISTS pza_party_deadline ON pza_parties(expires_at) WHERE status='open'");
     await query('CREATE INDEX IF NOT EXISTS pza_party_guild_host ON pza_parties(guild_id,host_id)');
   })().catch(e=>{ready=null;throw e;}));
 }
@@ -45,12 +45,14 @@ function confirm(i,data) {
   confirmations.set(token,{...data,guildId:i.guildId,userId:i.user.id,expires:now+600_000});
   return controls(button('server_confirm:'+token,'Confirm',ButtonStyle.Danger),button('server_cancel:'+token,'Cancel'));
 }
-export function changePartyMembers(party,action,userId,classes='No class role selected') {
+export function changePartyMembers(party,action,userId,classes='No class role selected',roles) {
   const members=[...party.members];
   const exists=members.some(m=>m.id===userId);
   if(action==='join') {
     if(exists) throw new Error('You already joined this party.');
     if(members.length>=party.capacity) throw new Error('This party is full.');
+    if(party.class_role_ids?.length && !party.class_role_ids.some(id=>roles?.has(id)))
+      throw new Error('You need one of these class roles to join: '+party.wanted_classes);
     members.push({id:userId,classes});
   } else if(action==='leave') {
     if(userId===party.host_id) throw new Error('The host can close the party instead of leaving.');
@@ -61,7 +63,9 @@ export function changePartyMembers(party,action,userId,classes='No class role se
 }
 export function partyView(party) {
   const open=party.status==='open' && new Date(party.expires_at).getTime()>Date.now();
-  const body=`Host: <@${party.host_id}>\nActivity: **${party.activity}**\nLooking for: ${party.wanted_classes||'Any class'}\nPlayers: **${party.members.length}/${party.capacity}**\n\n${party.members.map((m,n)=>`${n+1}. <@${m.id}> · ${m.classes}`).join('\n')}\n\n${open?`Recruiting until <t:${Math.floor(new Date(party.expires_at).getTime()/1000)}:R>.`:'Recruitment closed.'}`;
+  const time=date=>Math.floor(new Date(date).getTime()/1000);
+  const schedule=party.play_at ? 'Play: <t:'+time(party.play_at)+':F>\n' : '';
+  const body=`Host: <@${party.host_id}>\nActivity: **${party.activity}**\n${schedule}Looking for: ${party.wanted_classes||'Any class'}\nPlayers: **${party.members.length}/${party.capacity}**\n\n${party.members.map((m,n)=>`${n+1}. <@${m.id}> · ${m.classes}`).join('\n')}\n\n${open?`Recruitment ends <t:${time(party.expires_at)}:f> (<t:${time(party.expires_at)}:R>).`:'Recruitment closed.'}`;
   return {embeds:[embed('PIXEL ZOMBIE ARENA · PARTY',body)],components:[controls(button('pza_party:join:'+party.id,'Join',ButtonStyle.Success).setDisabled(!open||party.members.length>=party.capacity),button('pza_party:leave:'+party.id,'Leave').setDisabled(!open),button('pza_party:close:'+party.id,'Close party',ButtonStyle.Danger).setDisabled(!open))],allowedMentions:{parse:[]}};
 }
 function memberClasses(member) { return member.roles.cache.filter(r=>r.name.startsWith('PZA · ')).map(r=>r.name.slice(6)).join(', ').slice(0,100)||'No class role selected'; }
@@ -70,7 +74,7 @@ async function handleParty(i) {
   await i.deferReply({ephemeral:true});
   const [,action,id]=i.customId.split(':');
   if(!['join','leave','close'].includes(action)) throw new Error('Unknown party action.');
-  const member=await i.guild.members.fetch(i.user.id);
+  const member=await i.guild.members.fetch({user:i.user.id,force:true});
   await withPanelLock('party:'+id,async()=>{
     const connection=await db.connect();
     let party;
@@ -80,7 +84,7 @@ async function handleParty(i) {
       if(!party||party.message_id!==i.message.id||party.channel_id!==i.channelId) throw new Error('Use the original party panel.');
       if(party.status!=='open'||new Date(party.expires_at).getTime()<=Date.now()) throw new Error('Recruitment is closed. Use `/pza party` for a new group.');
       if(action==='close'&&party.host_id!==i.user.id&&!member.permissions.has(PermissionFlagsBits.ManageGuild)) throw new Error('Only the host or server staff can close this party.');
-      party.members=changePartyMembers(party,action,i.user.id,memberClasses(member));
+      party.members=changePartyMembers(party,action,i.user.id,memberClasses(member),member.roles.cache);
       if(action==='close') party.status='closed';
       await connection.query('UPDATE pza_parties SET members=$2::jsonb,status=$3 WHERE id=$1',[id,JSON.stringify(party.members),party.status]);
       await connection.query('COMMIT');
@@ -163,10 +167,32 @@ export async function handleServerTools(i) {
   try {
     if(!i.guild) throw new Error('Use this in a server.');
     if(/^server_(confirm|cancel):/.test(i.customId??'')) { await handleConfirmation(i); return true; }
+    if(i.customId==='pza_party:create' || (i.commandName==='pza' && i.options.getSubcommand()==='party')) {
+      await i.showModal(partyForm(i.guild)); return true;
+    }
+    if(i.customId==='pza_party:submit') {
+      const input=readParty(i.fields,i.guild);
+      await i.deferReply({ephemeral:true});
+      await ensureTables();
+      await withPanelLock('party-create:'+i.guildId+':'+i.user.id,async()=>{
+        const existing=await query("SELECT id FROM pza_parties WHERE guild_id=$1 AND host_id=$2 AND status='open' AND expires_at>NOW()",[i.guildId,i.user.id]);
+        if(existing.rows.length>=3) throw new Error('Close one of your three open parties first.');
+        const members=[{id:i.user.id,classes:memberClasses(i.member)}];
+        const party=(await query(`INSERT INTO pza_parties(guild_id,channel_id,host_id,activity,capacity,wanted_classes,members,play_at,expires_at,class_role_ids)
+          VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10) RETURNING *`,[i.guildId,i.channelId,i.user.id,input.activity,input.slots,input.classes,JSON.stringify(members),input.play,input.until,input.ids])).rows[0];
+        const message=await i.channel.send(partyView(party)).catch(async error=>{
+          await query("UPDATE pza_parties SET status='closed' WHERE id=$1",[party.id]);
+          throw error;
+        });
+        await query('UPDATE pza_parties SET message_id=$2 WHERE id=$1',[party.id,message.id]);
+        await i.editReply('Party posted: '+message.url);
+      });
+      return true;
+    }
     if(i.customId?.startsWith('pza_party:')) { await handleParty(i); return true; }
     if(i.commandName==='introduction-reward-cleanup') { await cleanupPreview(i); return true; }
     if(i.commandName==='storage') { await storageStatus(i); return true; }
-    await i.deferReply({ephemeral:i.commandName!=='pza'||i.options.getSubcommand()!=='party'});
+    await i.deferReply({ephemeral:true});
     if(i.commandName==='profile') {
       const game=i.options.getString('game'),table=PROFILE_TABLES[game];
       if(!table) throw new Error('Unknown game.');
@@ -223,16 +249,6 @@ export async function handleServerTools(i) {
       for(const page of pages) { const length=page.data.title.length+page.data.description.length;if(characters+length>5500||shown.length===3) break;shown.push(page);characters+=length; }
       await i.editReply({embeds:shown,...(shown.length<pages.length?{files:[new AttachmentBuilder(Buffer.from(lines.join('\n\n')),{name:'all-classes.txt'})]}:{}),allowedMentions:{parse:[]}}); return true;
     }
-    if(action==='party') {
-      const member=await i.guild.members.fetch(i.user.id);
-      await withPanelLock('party-create:'+i.guildId+':'+i.user.id,async()=>{
-        const existing=(await query("SELECT id FROM pza_parties WHERE guild_id=$1 AND host_id=$2 AND status='open' AND expires_at>NOW()",[i.guildId,i.user.id])).rows;
-        if(existing.length>=3) throw new Error('You already host three open parties. Close one before creating another.');
-        const party=(await query(`INSERT INTO pza_parties(guild_id,channel_id,host_id,activity,capacity,wanted_classes,members) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING *`,[i.guildId,i.channelId,i.user.id,i.options.getString('activity'),i.options.getInteger('slots'),i.options.getString('classes'),JSON.stringify([{id:i.user.id,classes:memberClasses(member)}])])).rows[0];
-        const message=await i.editReply(partyView(party));
-        await query('UPDATE pza_parties SET message_id=$2 WHERE id=$1',[party.id,message.id]);
-      }); return true;
-    }
     throw new Error('Unknown server tool.');
   } catch(error) {
     console.error('[SERVER_TOOLS]',error);
@@ -241,4 +257,30 @@ export async function handleServerTools(i) {
     else await i.reply({...payload,ephemeral:true}).catch(console.error);
     return true;
   }
+}
+
+export function startPartyExpiry(client) {
+  let busy=false;
+  async function expire() {
+    if(busy) return;
+    busy=true;
+    try {
+      await ensureTables();
+      const due=await query("SELECT id FROM pza_parties WHERE status='open' AND play_at IS NOT NULL AND expires_at<=NOW() AND message_id IS NOT NULL ORDER BY expires_at LIMIT 30");
+      for(const {id} of due.rows) await withPanelLock('party:'+id,async()=>{
+        const party=(await query("SELECT * FROM pza_parties WHERE id=$1 AND status='open'",[id])).rows[0];
+        if(!party) return;
+        const channel=await client.channels.fetch(party.channel_id);
+        if(channel.guildId!==party.guild_id) return;
+        await channel.messages.edit(party.message_id,partyView(party));
+        await query("UPDATE pza_parties SET status='closed' WHERE id=$1",[id]);
+      }).catch(async error=>{
+        if([10003,10008,50001,50013].includes(error.code)) await query("UPDATE pza_parties SET status='closed' WHERE id=$1",[id]);
+        else console.error('[PARTY_CLOSE]',error.message);
+      });
+    } catch(error) { console.error('[PARTY_EXPIRY]',error.message); }
+    finally { busy=false; }
+  }
+  setInterval(expire,15000).unref();
+  void expire();
 }
