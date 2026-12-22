@@ -1,4 +1,4 @@
-import { partyForm, readParty } from '../ui/party.js';
+import { MAX_PLAYERS, partyForm, readParty } from '../ui/party.js';
 import { SlashCommandBuilder, PermissionFlagsBits, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } from 'discord.js';
 import { query, db } from '../database/db.js';
 import { PZA_CLASSES, PZA_TITLE, pzaEmojiName, ensurePzaEmojis, syncPzaReactions } from '../services/pzaRoles.js';
@@ -27,7 +27,7 @@ let ready;
 async function ensureTables() {
   await (ready??=(async()=>{
     await query(`CREATE TABLE IF NOT EXISTS pza_class_guide(guild_id TEXT NOT NULL,name TEXT NOT NULL,description TEXT NOT NULL,emoji TEXT,PRIMARY KEY(guild_id,name))`);
-    await query(`CREATE TABLE IF NOT EXISTS pza_parties(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,channel_id TEXT NOT NULL,message_id TEXT,host_id TEXT NOT NULL,activity TEXT NOT NULL,capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND 20),wanted_classes TEXT,members JSONB NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW()+INTERVAL '24 hours')`);
+    await query(`CREATE TABLE IF NOT EXISTS pza_parties(id BIGSERIAL PRIMARY KEY,guild_id TEXT NOT NULL,channel_id TEXT NOT NULL,message_id TEXT,host_id TEXT NOT NULL,activity TEXT NOT NULL,capacity INTEGER NOT NULL CHECK(capacity BETWEEN 2 AND ${MAX_PLAYERS}),wanted_classes TEXT,members JSONB NOT NULL,status TEXT NOT NULL DEFAULT 'open',created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),expires_at TIMESTAMPTZ NOT NULL DEFAULT NOW()+INTERVAL '24 hours')`);
     await query("ALTER TABLE pza_parties ADD COLUMN IF NOT EXISTS play_at TIMESTAMPTZ, ADD COLUMN IF NOT EXISTS class_role_ids TEXT[]");
     await query("CREATE INDEX IF NOT EXISTS pza_party_deadline ON pza_parties(expires_at) WHERE status='open'");
     await query('CREATE INDEX IF NOT EXISTS pza_party_guild_host ON pza_parties(guild_id,host_id)');
@@ -50,7 +50,7 @@ export function changePartyMembers(party,action,userId,classes='No class role se
   const exists=members.some(m=>m.id===userId);
   if(action==='join') {
     if(exists) throw new Error('You already joined this party.');
-    if(members.length>=party.capacity) throw new Error('This party is full.');
+    if(members.length>=Math.min(party.capacity,MAX_PLAYERS)) throw new Error('This party is full.');
     if(party.class_role_ids?.length && !party.class_role_ids.some(id=>roles?.has(id)))
       throw new Error('You need one of these class roles to join: '+party.wanted_classes);
     members.push({id:userId,classes});
@@ -62,11 +62,12 @@ export function changePartyMembers(party,action,userId,classes='No class role se
   return members;
 }
 export function partyView(party) {
+  const capacity=Math.min(party.capacity,MAX_PLAYERS);
   const open=party.status==='open' && new Date(party.expires_at).getTime()>Date.now();
   const time=date=>Math.floor(new Date(date).getTime()/1000);
   const schedule=party.play_at ? 'Play: <t:'+time(party.play_at)+':F>\n' : '';
-  const body=`Host: <@${party.host_id}>\nActivity: **${party.activity}**\n${schedule}Looking for: ${party.wanted_classes||'Any class'}\nPlayers: **${party.members.length}/${party.capacity}**\n\n${party.members.map((m,n)=>`${n+1}. <@${m.id}> · ${m.classes}`).join('\n')}\n\n${open?`Recruitment ends <t:${time(party.expires_at)}:f> (<t:${time(party.expires_at)}:R>).`:'Recruitment closed.'}`;
-  return {embeds:[embed('PIXEL ZOMBIE ARENA · PARTY',body)],components:[controls(button('pza_party:join:'+party.id,'Join',ButtonStyle.Success).setDisabled(!open||party.members.length>=party.capacity),button('pza_party:leave:'+party.id,'Leave').setDisabled(!open),button('pza_party:close:'+party.id,'Close party',ButtonStyle.Danger).setDisabled(!open))],allowedMentions:{parse:[]}};
+  const body=`Host: <@${party.host_id}>\nActivity: **${party.activity}**\n${schedule}Looking for: ${party.wanted_classes||'Any class'}\nPlayers: **${party.members.length}/${capacity}**\n\n${party.members.map((m,n)=>`${n+1}. <@${m.id}> · ${m.classes}`).join('\n')}\n\n${open?`Recruitment ends <t:${time(party.expires_at)}:f> (<t:${time(party.expires_at)}:R>).`:'Recruitment closed.'}`;
+  return {embeds:[embed('PIXEL ZOMBIE ARENA · PARTY',body)],components:[controls(button('pza_party:join:'+party.id,'Join',ButtonStyle.Success).setDisabled(!open||party.members.length>=capacity),button('pza_party:leave:'+party.id,'Leave').setDisabled(!open),button('pza_party:close:'+party.id,'Close party',ButtonStyle.Danger).setDisabled(!open))],allowedMentions:{parse:[]}};
 }
 function memberClasses(member) { return member.roles.cache.filter(r=>r.name.startsWith('PZA · ')).map(r=>r.name.slice(6)).join(', ').slice(0,100)||'No class role selected'; }
 

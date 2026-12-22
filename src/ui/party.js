@@ -1,5 +1,6 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, LabelBuilder, ModalBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle } from 'discord.js';
 
+export const MAX_PLAYERS = 4;
 export const PH = '1584863284476256321';
 export const INVITES = '1584873648672743470';
 const createId = 'pza_party:create';
@@ -10,7 +11,7 @@ export function partyForm(guild) {
       .setPlaceholder(hint).setMaxLength(max).setRequired(true));
   const form = new ModalBuilder().setCustomId('pza_party:submit').setTitle('Create party').addLabelComponents(
     text('activity','Activity','e.g. Survival • wave 50',120),
-    text('slots','Total players including you (2–20)','4',2),
+    text('slots',`Total players including you (2–${MAX_PLAYERS})`,'4',1),
     text('play','Play date and time · PH (24-hour)','YYYY-MM-DD HH:mm',16),
     text('end','Recruitment ends · PH (24-hour)','HH:mm on play date or YYYY-MM-DD HH:mm',16)
   );
@@ -35,8 +36,8 @@ export function readParty(fields, guild) {
   const get = key => fields.getTextInputValue(key).trim();
   const activity = get('activity');
   const slots = Number(get('slots'));
-  if (!activity || !Number.isInteger(slots) || slots < 2 || slots > 20)
-    throw new Error('Enter an activity and 2–20 players including yourself.');
+  if (!activity || !Number.isInteger(slots) || slots < 2 || slots > MAX_PLAYERS)
+    throw new Error(`Enter an activity and 2–${MAX_PLAYERS} players including yourself.`);
   const play = phTime(get('play'));
   const end = get('end');
   const until = phTime(end.length === 5 ? get('play').slice(0,11) + end : end);
