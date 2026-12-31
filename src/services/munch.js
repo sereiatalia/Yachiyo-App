@@ -113,6 +113,9 @@ async function verify(i,id,tell){
    return tell('♡ Welcome in! Choose '+link(guild,'roles')+' and '+link(guild,'colors')+', then introduce yourself in '+link(guild,'intros')+'.');
  });
 }
+export function qotdPost(roleId,question){
+ return {content:'୨୧　<@&'+roleId+'>',embeds:[card('question of the day',question)],allowedMentions:{parse:[],roles:[roleId]}};
+}
 export async function handleMunchInteraction(i){
  const id=i.customId||'',guild=i.guild;
  const tell=content=>i.deferred?i.editReply({content,allowedMentions:safe}):i.reply({content,ephemeral:true,allowedMentions:safe});
@@ -152,6 +155,13 @@ export async function handleMunchInteraction(i){
    return true;
  }
  if(!admitted(i.member)){await tell('Please enter through '+link(guild,'verify')+' first ♡');return true}
+ if(id==='munch:invite'){
+   await i.deferReply({ephemeral:true});
+   const entry=find(guild,'verify');
+   const invite=await entry.createInvite({maxAge:604800,maxUses:0,temporary:false,unique:false,reason:'Munch member invite'});
+   await tell('Copy this little note ♡ The link lasts up to 7 days.\n\n```\n꒰ᐢ. .ᐢ꒱  come hang out with me in Munch ♡\nWe can chat, watch movies or share a cozy call.\nAt the entrance, put @'+i.user.username+' as your inviter.\n'+invite.url+'\n```');
+   return true;
+ }
  if(id==='confession_submit'||id.startsWith('confession_reply_submit')||id==='munch:report'||id==='munch:post'){
    const key=i.user.id+':'+id.split(':')[0];
    if(cooldowns.get(key)>Date.now()){await tell('Give it a minute before posting again ♡');return true}
@@ -315,7 +325,10 @@ export async function startMunch(client,paused){
    if(!channel||now.getUTCHours()!==10||!isFeatureEnabled(g,'games'))return;
    const day=now.toISOString().slice(0,10);
    if(await load('day')===day)return;
-   await send(channel,card('question of the day',await dailyQuestion(g)));
+   const panel=await load('panel:'+await load('post:roles'));
+   const role=guild.roles.cache.get(panel?.roles?.QOTD);
+   if(!role||role.name!=='QOTD')throw Error('Check Munch QOTD reaction role');
+   await channel.send(qotdPost(role.id,await dailyQuestion(g)));
    await save('day',day);
  }
  setInterval(()=>tick().catch(console.error),60000).unref();

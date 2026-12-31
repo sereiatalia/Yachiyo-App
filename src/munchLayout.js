@@ -23,7 +23,7 @@ const memberList=()=>r.get(R.guildMembers(g),{query:new URLSearchParams({limit:1
 const bit=(o,k)=>BigInt(o?.[k]||0);
 const view=P.ViewChannel;
 const stop=P.SendMessages|P.SendMessagesInThreads|P.CreatePrivateThreads|P.CreatePublicThreads|P.AddReactions;
-async function setBits(x,id,allow,deny){
+export async function setBits(x,id,allow,deny){
  const o=x.permission_overwrites.find(o=>o.id===id);
  const a=(bit(o,'allow')|allow)&~deny,d=(bit(o,'deny')|deny)&~allow;
  if(a!==bit(o,'allow')||d!==bit(o,'deny'))
@@ -85,6 +85,7 @@ export async function layout(apply){
      }
      if(privateStaff)continue;
      if(!pub)await setBits(x,memberId,view,0n);
+     if(key==='verify')await setBits(x,memberId,0n,view);
      await setBits(x,g,pub?view:0n,(pub?0n:view)|(readonly.includes(key)?stop:0n));
      if(key==='announcements')for(const mod of mods)await setBits(x,mod.id,P.SendMessages,0n);
    }
