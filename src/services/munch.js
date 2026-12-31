@@ -15,23 +15,23 @@ import {randomInt} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 
 async function addBunnyEmojis(guild){
- if(guild.id!==g||await load('plush:v1'))return;
+ if(guild.id!==g||await load('plush:white'))return;
  const app=guild.client.application.emojis;
  const local=await guild.emojis.fetch(),remote=await app.fetch();
  const moods=['blush','angry','shy','shock','love','cry','sleep','yay','kiss'];
  for(const mood of moods){
-   const name='bun_'+mood;
-   const attachment=await readFile(new URL('../ui/bunnies/'+name+'.png',import.meta.url));
+   const name='snow_'+mood;
+   const attachment=await readFile(new URL('../ui/bunnies/bun_'+mood+'.png',import.meta.url));
    if(!local.some(e=>e.name===name))await guild.emojis.create({attachment,name});
    if(!remote.some(e=>e.name===name))await app.create({attachment,name});
  }
- const expected=moods.map(k=>'bun_'+k);
+ const expected=moods.map(k=>'snow_'+k);
  for(const manager of [guild.emojis,app]){
    const emojis=await manager.fetch();
    if(!expected.every(name=>emojis.some(e=>e.name===name&&e.available!==false)))throw Error('Incomplete bunny emoji set');
  }
- await save('plush:v1',true);
- console.log('[Munch] Verified 9 plush emojis in server and app');
+ await save('plush:white',true);
+ console.log('[Munch] Verified 9 snow white emojis in server and app');
 }
 
 const cooldowns=new Map();
