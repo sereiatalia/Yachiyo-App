@@ -12,6 +12,27 @@ import {buildActivityLeaderboardEmbed} from '../ui/activityLeaderboard.js';
 import {getTicketByChannel,deleteTicket} from './ticketService.js';
 import {isFeatureEnabled} from './guildFeatureService.js';
 import {randomInt} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
+
+async function addBunnyEmojis(guild){
+ if(guild.id!==g||await load('plush:v1'))return;
+ const app=guild.client.application.emojis;
+ const local=await guild.emojis.fetch(),remote=await app.fetch();
+ const moods=['blush','angry','shy','shock','love','cry','sleep','yay','kiss'];
+ for(const mood of moods){
+   const name='bun_'+mood;
+   const attachment=await readFile(new URL('../ui/bunnies/'+name+'.png',import.meta.url));
+   if(!local.some(e=>e.name===name))await guild.emojis.create({attachment,name});
+   if(!remote.some(e=>e.name===name))await app.create({attachment,name});
+ }
+ const expected=moods.map(k=>'bun_'+k);
+ for(const manager of [guild.emojis,app]){
+   const emojis=await manager.fetch();
+   if(!expected.every(name=>emojis.some(e=>e.name===name&&e.available!==false)))throw Error('Incomplete bunny emoji set');
+ }
+ await save('plush:v1',true);
+ console.log('[Munch] Verified 9 plush emojis in server and app');
+}
 
 const cooldowns=new Map();
 const attempts=new Map(),joins=[],tasks=new Map();
@@ -420,5 +441,6 @@ export async function startMunch(client,paused){
  if(!paused(g)&&!await load('bunnies:v1'))await setupBunnies(guild);
  else if(!paused(g)&&!await load('book:v2'))await refreshIntro(guild);
  if(!paused(g))await setupLogs(guild,load,save);
+ if(!paused(g))await addBunnyEmojis(guild);
 }
 
