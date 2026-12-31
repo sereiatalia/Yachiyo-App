@@ -658,7 +658,12 @@ client.once('ready', async () => {
   (async () => {
     for (const room of await listTempVoiceChannels()) {
       const channel = await client.channels.fetch(room.channel_id).catch(() => null);
-      if (channel?.isVoiceBased()) await refreshTempVoiceWelcome(channel).catch(error => console.error('[TEMP_VC_PANEL]',error.message));
+      if (channel?.isVoiceBased()) {
+        if(channel.guild.id===MUNCH_ID && channel.permissionOverwrites.cache.get(MUNCH_ID)?.deny.has('Connect') && !channel.permissionOverwrites.cache.get(memberId)?.deny.has('Connect')){
+          await channel.permissionOverwrites.edit(memberId,{Connect:false}).catch(console.error);
+        }
+        await refreshTempVoiceWelcome(channel).catch(error => console.error('[TEMP_VC_PANEL]',error.message));
+      }
     }
   })().catch(error => console.error('[TEMP_VC_PANEL]',error.message));
   ensurePzaEmojis(client).then(e=>console.log('[PZA] Class emojis ready')).catch(e=>console.error('[PZA_EMOJIS]',e.message));
@@ -1425,7 +1430,9 @@ client.on('interactionCreate', async interaction => {
       const lock = action === 'temp_vc_lock', unlock = action === 'temp_vc_unlock';
       const hide = action === 'temp_vc_hide', show = action === 'temp_vc_show';
       if (lock || unlock) {
+        if(interaction.guildId===MUNCH_ID)await interaction.deferReply({ephemeral:true});
         await channel.permissionOverwrites.edit(interaction.guild.id,{Connect:lock?false:null});
+        if(interaction.guildId===MUNCH_ID)await channel.permissionOverwrites.edit(memberId,{Connect:lock?false:null});
         for (const guestId of await listTempVoiceGuests(interaction.guildId,channel.id)) {
           await channel.permissionOverwrites.edit(guestId,{ViewChannel:true,Connect:true});
         }
@@ -1438,11 +1445,21 @@ client.on('interactionCreate', async interaction => {
         }
       }
       if (lock || unlock || hide || show) await channel.permissionOverwrites.edit(interaction.user.id,{ViewChannel:true,Connect:true});
-      if(interaction.guildId===MUNCH_ID)refreshTempVoiceWelcome(channel).catch(console.error);
+      if(interaction.guildId===MUNCH_ID){
+        const fresh=await interaction.guild.channels.fetch(channel.id,{force:true});
+        if(lock||unlock){
+          if([memberId,MUNCH_ID].some(id=>Boolean(fresh.permissionOverwrites.cache.get(id)?.deny.has('Connect'))!==lock))throw Error('Connect overwrite not saved');
+          await interaction.editReply('♡ Your room is now '+(lock?'locked':'unlocked')+'.');
+          refreshTempVoiceWelcome(fresh).catch(console.error);
+          return;
+        }
+        refreshTempVoiceWelcome(fresh).catch(console.error);
+      }
       const text = lock?'locked':unlock?'unlocked':hide?'hidden':'visible';
       return interaction.reply({content:`✅ Your voice room is now **${text}**.`,ephemeral:true});
     } catch (error) {
       console.error('[TEMP_VC_PRIVACY]',error);
+      if(interaction.deferred)return interaction.editReply('Room settings could not be confirmed. Please retry.');
       return interaction.reply({content:'Yachiyo could not update that room setting. Please check her **Manage Channels** permission.',ephemeral:true});
     }
   }

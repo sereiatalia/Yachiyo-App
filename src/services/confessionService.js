@@ -61,7 +61,7 @@ export async function attachConfessionMessage(id, channelId, messageId) {
   await query('UPDATE confessions SET channel_id=$1,message_id=$2 WHERE id=$3',[channelId,messageId,id]);
 }
 export async function getConfession(id, guildId) {
-  const result=await query('SELECT id,guild_id,author_user_id,content,channel_id,message_id FROM confessions WHERE id=$1 AND guild_id=$2',[id,guildId]);
+  const result=await query('SELECT id,guild_id,confession_number,author_user_id,content,channel_id,message_id FROM confessions WHERE id=$1 AND guild_id=$2',[id,guildId]);
   return result.rows[0] ?? null;
 }
 export async function createConfessionReply({confessionId,guildId,authorId,mode,content}) {

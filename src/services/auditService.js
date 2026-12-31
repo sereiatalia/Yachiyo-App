@@ -1,4 +1,5 @@
 import { AttachmentBuilder, EmbedBuilder } from 'discord.js';
+import { MUNCH_ID } from '../ui/munch.js';
 import { query } from '../database/db.js';
 
 const MAX_CONTENT = 1024;
@@ -127,6 +128,7 @@ async function reuploadDeletedAttachments(details = []) {
 }
 
 export async function sendAuditLog(client, guild, payload) {
+  if (guild.id===MUNCH_ID && payload.eventType.startsWith('confession.')) return;
   if (payload.actorId && payload.actorId === client.user?.id) return;
   if (payload.data?.isBotEvent) return;
   if (payload.eventType === 'moderation.action' && /completed a kick action/i.test(payload.data?.summary || '') && payload.targetId) {

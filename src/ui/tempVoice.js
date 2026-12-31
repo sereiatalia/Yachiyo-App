@@ -37,7 +37,7 @@ export function tempVoiceInfo() {
 export function tempVoicePanel(channelId,channel,owner) {
   if(channel?.guild?.id==='1586355701154971710'){
     const member=channel.permissionOverwrites.cache.get('1588090630783901859');
-    const locked=channel.permissionOverwrites.cache.get(channel.guild.id)?.deny.has('Connect');
+    const locked=channel.permissionOverwrites.cache.get(channel.guild.id)?.deny.has('Connect')&&member?.deny.has('Connect');
     return {embeds:[new EmbedBuilder().setColor(0xffafcc).setTitle('୨୧　your little room').setDescription(
       '𐙚　owner　﹒　<@'+owner+'>\nᙏ̤̫　members　﹒　'+channel.members.size+' / '+(channel.userLimit||'∞')+'\nᝰ　privacy　﹒　'+(locked?'locked':'open')+'\n♡　visibility　﹒　'+(member?.deny.has('ViewChannel')?'hidden':'visible')+'\n\nOnly the owner can edit this room. It closes 10 seconds after everyone leaves. Tap INFO for help.'
     )],components:[tempVoiceControls()]};

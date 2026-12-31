@@ -12,13 +12,24 @@ export const names={
 };
 export const levels={1:'baby bun',5:'sleepy bun',10:'sugar bun',20:'fluffy bun',30:'berry bun',50:'angel bun',75:'royal bun',100:'moon bunny'};
 export const shades={'Strawberry Milk':'ff9fbe','Cotton Candy':'ffc4da','Pink Lemonade':'ffb1ca','Cherry Cream':'e9799f',Rosewater:'d98ca4','Bunny Blush':'f5a6b8','Whipped Cream':'fff1f5',Marshmallow:'e9dde5','Lavender Milk':'d8bfe9','Blueberry Cream':'bec9f3','Peach Milk':'ffc5b9','Cocoa Cream':'bb9297','Dusty Ribbon':'b888a0',Moonlight:'aaa3c2'};
+export const palettes={
+ pink:{'Sugar Pink':'ffbad7','Petal Pink':'ff91c1','Candy Floss':'ff72af','Rose Jam':'dc508a','Berry Kiss':'ba386e'},
+ blue:{'Cloud Blue':'c7e6ff','Sky Blue':'80cfff','Baby Blue':'9abcff','Bluebell':'678ee7','Midnight Blue':'4156a7'},
+ purple:{'Lilac Puff':'e6ceff','Wisteria':'cca3ff','Purple':'a273f0','Iris':'8754c9','Plum':'733995'},
+ red:{'Rose Sorbet':'ffa4a4','Watermelon':'ff787e','Candy Apple':'f44960','Velvet Red':'ce2b49','Cranberry':'9c2445'},
+ mix:{'Snow White':'ffffff','Silver Grey':'a7a7b2','Milk Tea':'d6b393','Cocoa Brown':'976347','Soft Charcoal':'696373'}
+};
+export const allShades=Object.assign({},shades,...Object.values(palettes));
+export const colorGroup=k=>k==='colors'||Object.hasOwn(palettes,k);
 export const groups={
+ watch:['Movie Marathon','Series Marathon','Anime Nights','Kdrama Nights','Watch Together'],
+ social:['Voice Hangouts','Karaoke','Study Buddies','Cozy Games','Art Club','Music Share'],
  pings:['Server Updates','Events','Chat Revive','Game Pings','Hangout Pings','QOTD'],
  pronouns:['she / her','he / him','they / them','any pronouns','ask me'],
  boundaries:['DMs open','Ask before DM','DMs closed','Friend requests okay','No friend requests'],
  interests:['Gaming','Movie Nights','Anime','Music','Kpop','Art','Study Sessions','Late Night Talks'],
  hours:['Early Bird','Night Owl','Always Sleepy','Random Hours'],
- colors:Object.keys(shades)
+ colors:Object.keys(shades),...Object.fromEntries(Object.entries(palettes).map(([k,v])=>[k,Object.keys(v)]))
 };
 export const pink=0xffafcc;
 export const find=(guild,k)=>guild.channels.cache.find(x=>x.name===names[k] && (k==='games'?x.type===2:x.type!==2||!['hangouts'].includes(k)));
@@ -35,7 +46,10 @@ export function munchWelcome(m,bye=false){
 }
 export function knownInviter(members, user, source){
  const name=source.trim().replace(/^@/,'').toLowerCase();
- return name.length>=2&&members.filter(m=>m.id!==user&&!m.user.bot&&m.roles.cache.has(memberId)&&
+ if(!name)return false;
+ const eligible=members.filter(m=>m.id!==user&&!m.user.bot&&m.roles.cache.has(memberId));
+ if(eligible.some(m=>m.user.username.toLowerCase()===name))return true;
+ return eligible.filter(m=>
    [m.user.username,m.user.globalName,m.displayName].some(n=>n?.toLowerCase()===name)).size===1;
 }
 export function concerns(m,raid=false){
@@ -57,6 +71,14 @@ export function roleFor(g,name){
 }
 export function alternatives(key,name){
  const list=groups[key],i=list.indexOf(name);
- return key==='colors'||key==='hours'?list:key==='boundaries'?(i<3?list.slice(0,3):list.slice(3)):[];
+ return colorGroup(key)?Object.keys(allShades):key==='hours'?list:key==='boundaries'?(i<3?list.slice(0,3):list.slice(3)):[];
 }
+export const book=[
+ ['nick','Nickname and pronouns','What should we call you?'],
+ ['about','My vibe and hobbies','Three words about me, hobbies, little talents'],
+ ['faves','My favorites','Song, movie, game, comfort food, color'],
+ ['day','My perfect day','Dream trip, ideal weekend, a tiny joy'],
+ ['friends','Friendship page','Love language, pet peeves, DM preference']
+];
+export const bookTemplate='୨୧　my little slambook ♡\n\n'+book.map(([,title,prompt])=>'♡　'+title+'\n'+prompt+' ·').join('\n\n')+'\n\n꒰ᐢ. .ᐢ꒱';
 export const ticketMenu=row({type:3,custom_id:'ticket_category_select',placeholder:'୨୧　how can we help?',options:['Verification','Reports','DM spam','Appeal','Feedback','Other'].map(label=>({label,value:label.toLowerCase().replace(' ','_')}))});

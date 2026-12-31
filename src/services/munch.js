@@ -1,6 +1,7 @@
-import {PermissionFlagsBits as P, escapeMarkdown, AuditLogEvent} from 'discord.js';
-import {MUNCH_ID as g, memberId, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns, knownInviter} from '../ui/munch.js';
+import {Collection, PermissionFlagsBits as P, escapeMarkdown, AuditLogEvent} from 'discord.js';
+import {MUNCH_ID as g, memberId, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns, knownInviter, book, bookTemplate, allShades, colorGroup} from '../ui/munch.js';
 import {query} from '../database/db.js';
+import {art} from '../ui/munchArt.js';
 import {dailyQuestion} from './communityPrompts.js';
 import {chatLevelFromXp} from './activityLeaderboardService.js';
 import {buildActivityLeaderboardEmbed} from '../ui/activityLeaderboard.js';
@@ -42,11 +43,24 @@ async function review(m,reason,source){
  const channel=find(m.guild,'alerts');
  if(!channel||channel.permissionsFor(m.guild.roles.everyone).has(P.ViewChannel))throw Error('Private review channel missing');
  const key='review:'+m.id,old=await load(key);
- if(old?.joined===m.joinedTimestamp)return;
+ if(old?.joined===m.joinedTimestamp&&old.source===source)return;
  const ref=m.id+':'+m.joinedTimestamp;
  const message=await send(channel,card('entrance review','<@'+m.id+'>　·　account created <t:'+Math.floor(m.user.createdTimestamp/1000)+':R>\n'+reason+'\n\nInvitation · '+escapeMarkdown(source)+'\nCheck with the inviter before approving.'),
  [row(button('Approve','munch:approve:'+ref),button('Hold','munch:hold:'+ref))]);
- await save(key,{joined:m.joinedTimestamp,id:message.id});
+ await save(key,{joined:m.joinedTimestamp,id:message.id,source});
+}
+async function validSource(guild,user,source){
+ if(!source.trim())return false;
+ let after;
+ const matches=new Collection();
+ do{
+   const page=await guild.members.list({limit:1000,after});
+   for(const m of page.values())matches.set(m.id,m);
+   if(page.size<1000)break;
+   if(after===page.lastKey())throw Error('Member list did not advance');
+   after=page.lastKey();
+ }while(after);
+ return knownInviter(matches,user,source);
 }
 async function verify(i,id,tell){
  const guild=i.guild,user=i.user.id;
@@ -57,7 +71,7 @@ async function verify(i,id,tell){
    if(prev?.until>Date.now())return tell('Please try again in five minutes, or open a ticket.');
    const a=randomInt(2,10),b=randomInt(1,10);
    attempts.set(user,{answer:String(a+b),count:prev?.until?0:prev?.count||0,expires:Date.now()+300000});
-   return i.showModal(modal('munch:submit','୨୧　enter Munch',['word','Word from the rules',16],['sum','Bunny check · '+a+' + '+b+' = ?',4],['source','Who invited you? Nickname or source only',70]));
+   return i.showModal(modal('munch:submit','୨୧　enter Munch',['word','Word from the rules',16],['sum','Bunny check · '+a+' + '+b+' = ?',4],['source','Inviter’s username or display name',70]));
  }
  await i.deferReply({ephemeral:true});
  const [,action,target,stamp]=id.split(':');
@@ -68,6 +82,8 @@ async function verify(i,id,tell){
      const key='review:'+target;
      if(!['approve','hold'].includes(action)||String(m.joinedTimestamp)!==stamp||(await load(key))?.id!==i.message.id)return tell('This request is no longer current.');
      if(action==='approve'){
+       const request=await load(key);
+       if(!request?.source||!await validSource(guild,target,request.source))return tell('Inviter missing or no longer eligible. Ask them to verify again.');
        await grant(m);await save(key,null);
        await i.message.edit({components:[]});
      }
@@ -77,21 +93,17 @@ async function verify(i,id,tell){
    if(admitted(m))return tell('You already have access.');
    const attempt=attempts.get(user),get=k=>i.fields.getTextInputValue(k).trim();
    if(!attempt?.answer||attempt.expires<Date.now())return tell('Please start a new check in the entrance.');
-   const ok=attempt.answer===get('sum')&&get('word').toLowerCase()==='mochi';
+   const source=get('source');
+   const ok=attempt.answer===get('sum')&&get('word').toLowerCase()==='mochi'&&await validSource(guild,user,source);
    delete attempt.answer;
    if(!ok){
      if(++attempt.count>=3){
        attempt.until=Date.now()+300000;
        await alert(guild,'Three failed checks · <@'+user+'> · five minute cooldown');
      }
-     return tell('Check the rules word and sum. '+(attempt.until?'Try again in five minutes.':'Tap enter to retry.'));
+     return tell('Entry declined. Check the word, sum and exact inviter username or unique display name. '+(attempt.until?'Try again in five minutes.':'Tap enter to retry.'));
    }
-   const reasons=concerns(m,recent()),source=get('source');
-   if(source.length<2||/https?:|discord\.gg|free nitro|@everyone/i.test(source))reasons.push('invitation needs confirmation');
-   if(!reasons.length){
-     const members=await guild.members.list({limit:1000}).catch(()=>null);
-     if(!members||!knownInviter(members,user,source))reasons.push('inviter not confirmed');
-   }
+   const reasons=concerns(m,recent());
    const existing=await load('review:'+user);
    if(existing?.joined===m.joinedTimestamp||reasons.length){
      await review(m,reasons.join(' · '),source);
@@ -125,6 +137,20 @@ export async function handleMunchInteraction(i){
    }
    return false;
  }
+ if(id==='munch:lookup'||id==='munch:sender'){
+   if(!guild.ownerId||guild.ownerId!==i.user.id||i.channelId!==find(guild,'anonlogs')?.id){await tell('Only the server owner can look up a letter here.');return true}
+   if(id==='munch:lookup')await i.showModal(modal('munch:sender','୨୧　private lookup',['number','Confession number',10]));
+   else {
+     const number=i.fields.getTextInputValue('number').trim().replace(/^#/,'');
+     if(!/^[1-9][0-9]{0,9}$/.test(number)||Number(number)>2147483647){await tell('Enter a valid letter number.');return true}
+     await i.deferReply({ephemeral:true});
+     const sender=(await query('SELECT author_user_id FROM confessions WHERE guild_id=$1 AND confession_number=$2 AND message_id IS NOT NULL',[g,number])).rows[0]?.author_user_id;
+     const member=sender&&await guild.members.fetch(sender).catch(()=>null);
+     const user=sender&&!member&&await i.client.users.fetch(sender).catch(()=>null);
+     await tell(sender?'Letter #'+number+' ♡ '+escapeMarkdown(member?.displayName||user?.username||'Former member')+' · <@'+sender+'>':'No posted letter with that number.');
+   }
+   return true;
+ }
  if(!admitted(i.member)){await tell('Please enter through '+link(guild,'verify')+' first ♡');return true}
  if(id==='confession_submit'||id.startsWith('confession_reply_submit')||id==='munch:report'||id==='munch:post'){
    const key=i.user.id+':'+id.split(':')[0];
@@ -132,11 +158,15 @@ export async function handleMunchInteraction(i){
    cooldowns.set(key,Date.now()+60000);
  }
  if(!id.startsWith('munch:'))return false;
- if(id==='munch:intro')await i.showModal(modal('munch:post','୨୧　say hello',['nick','Your nickname',40],['about','Hobbies, music or a little about you',500,2]));
+ if(id==='munch:intro')await i.showModal({custom_id:'munch:post',title:'୨୧　my little slambook',components:book.map(([key,label,placeholder],n)=>row({type:4,custom_id:key,label,placeholder,style:n?2:1,required:!n,max_length:n?300:64}))});
  else if(id==='munch:post'){
-   const text=['nick','about'].map(k=>escapeMarkdown(i.fields.getTextInputValue(k))).join('\n\nᝰ　');
+   const text=book.map(([key,label])=>{
+     const value=i.fields.fields.get(key)?.value?.trim();
+     return value?'♡　**'+label+'**\n'+escapeMarkdown(value):'';
+   }).filter(Boolean).join('\n\n');
+   if(!text){await tell('Please include your nickname.');return true}
    await send(find(guild,'intros'),card('a little about <@'+i.user.id+'>',text));await tell('Your introduction is up ♡');
- }else if(id==='munch:template')await tell('୨୧　a little about me\n\n𐙚　name ·\nᝰ　pronouns ·\n♡　hobbies ·\n♪　music ·\nᙏ̤̫　games ·\n☾　likes ·\n\n꒰ᐢ. .ᐢ꒱');
+ }else if(id==='munch:template')await tell(bookTemplate);
  else if(id.startsWith('munch:rank:')){
    await i.deferReply({ephemeral:true});
    const type=id.split(':')[2];
@@ -147,10 +177,12 @@ export async function handleMunchInteraction(i){
    }else await i.editReply({embeds:[await buildActivityLeaderboardEmbed(g,type,i.user.id)]});
  }else if(id==='munch:reset'){
    await i.deferReply({ephemeral:true});
-   for(const name of groups.colors){const r=roleFor(guild,name);if(i.member.roles.cache.has(r.id))await i.member.roles.remove(r.id)}
+   for(const role of i.member.roles.cache.values())if(Object.hasOwn(allShades,role.name))await i.member.roles.remove(roleFor(guild,role.name).id);
    await tell('Your name color is reset ♡');
  }else if(id==='munch:report'){
-   await alert(guild,'Letter reported · '+i.message.url+' · by <@'+i.user.id+'>');await tell('Staff have been notified. For details open a private ticket.');
+   const reports=find(guild,'reports');
+   if(!reports||reports.permissionsFor(guild.roles.everyone).has(P.ViewChannel))throw Error('Missing private reports');
+   await send(reports,card('letter report',i.message.url+' · by <@'+i.user.id+'>'));await tell('Staff have been notified. For details open a private ticket.');
  }else if(id==='munch:count')await tell('ᙏ̤̫　'+guild.memberCount+' members · '+guild.channels.cache.filter(x=>x.isVoiceBased()).reduce((a,x)=>a+x.members.size,0)+' in voice');
  else await tell('Use the updated panels in '+link(guild,'roles')+' and '+link(guild,'colors')+'.');
  return true;
@@ -168,6 +200,18 @@ export async function reactMunch(reaction,user,add){
    const role=roleFor(m.guild,name);
    if(role.id!==panel.roles[name])return;
    if(!add){if(m.roles.cache.has(role.id))await m.roles.remove(role.id);return}
+   if(colorGroup(panel.group)){
+     await m.roles.add(role.id);
+     for(const other of m.roles.cache.values()){
+       if(other.id===role.id||!Object.hasOwn(allShades,other.name)||other.id!==panel.roles[other.name])continue;
+       await m.roles.remove(roleFor(m.guild,other.name).id);
+       const group=Object.keys(groups).find(k=>colorGroup(k)&&groups[k].includes(other.name));
+       const mid=await load('post:'+group),saved=await load('panel:'+mid);
+       const old=mid===msg.id?msg:await msg.channel.messages.fetch(mid).catch(()=>null);
+       for(const a of old?.reactions.cache.values()||[])if(saved?.options[a.emoji.id||a.emoji.name]===other.name)await a.users.remove(user.id).catch(()=>{});
+     }
+     return;
+   }
    for(const other of alternatives(panel.group,name)){
      if(name===other)continue;
      const id=panel.roles[other];
@@ -196,6 +240,29 @@ export async function munchActivity(message,xp){
  if([names.media,names.littlemoments].includes(message.channel.name)&&message.attachments.size)await message.react('🩷');
  if(message.channel.name===names.suggestions){await message.react('♡️').catch(()=>message.react('🤍'));await message.react('👎')}
 }
+export const movingKeys=['intros','boost','confessions'];
+export function bottomPanel(k){
+ const [title,description,controls]={
+  intros:['intro','♡　Fill in a little slambook. Only your nickname is required. Everything you share here is public to members.',[button('Get template','munch:template'),button('Introduce myself','munch:intro')]],
+  boost:['ribbon club','♡　Thank you for supporting Munch! Find your favorite shade in the colors channel.',[]],
+  confessions:['mailbox','ᝰ　Your letter appears anonymously. Only the server owner can look up its sender by number. Please leave out private details.',[button('Write a letter','confession_submit_again')]]
+ }[k];
+ const h=card(title,description);h.image={url:'attachment://lace.png'};
+ return {embeds:[h],components:controls.length?[row(...controls)]:[],allowedMentions:safe};
+}
+export async function bump(channel,k,expected){
+ const current=await load('bottom:'+k);
+ const last=(await channel.messages.fetch({limit:1})).first();
+ if(!last||last.id===current||last.id!==expected||Date.now()-last.createdTimestamp<10000)return;
+ const old=current&&await channel.messages.fetch({message:current,force:true}).catch(e=>{if(e.code!==10008)throw e});
+ if(old&&(old.author.id!==channel.client.user.id||old.pinned||old.reactions.cache.size))return;
+ const payload=bottomPanel(k);
+ if(old&&old.embeds[0]?.description!==payload.embeds[0].description)return;
+ if(channel.lastMessageId&&channel.lastMessageId!==expected)return;
+ const fresh=await channel.send({...payload,files:[{name:'lace.png',attachment:art('','lace')}]});
+ await save('bottom:'+k,fresh.id);
+ if(old)await old.delete();
+}
 export async function startMunch(client,paused){
  const guild=client.guilds.cache.get(g);
  if(!guild)return;
@@ -205,8 +272,26 @@ export async function startMunch(client,paused){
  const on=(event,fn)=>client.on(event,(x,...args)=>{
    if(!paused(g)&&(x.guild?.id||args[0]?.id)===g)Promise.resolve(fn(x,...args)).catch(console.error);
  });
+ const timers=new Map();
+ function schedule(k,channel,id){
+   clearTimeout(timers.get(k));
+   timers.set(k,setTimeout(()=>{
+     if(!paused(g))serial('bottom:'+k,()=>bump(channel,k,id)).catch(console.error);
+   },10100));
+ }
+ on('messageCreate',msg=>{
+   const k=movingKeys.find(key=>find(guild,key)?.id===msg.channelId);
+   if(!k||msg.author.id===client.user.id&&msg.embeds[0]?.description===bottomPanel(k).embeds[0].description)return;
+   schedule(k,msg.channel,msg.id);
+ });
+ for(const k of movingKeys){
+   const channel=find(guild,k);
+   if(channel?.lastMessageId&&await load('bottom:'+k))schedule(k,channel,channel.lastMessageId);
+ }
  on('guildMemberAdd',async m=>{
    if(m.user.bot)return;
+   const log=find(guild,'joinlogs');
+   if(log&&!log.permissionsFor(guild.roles.everyone).has(P.ViewChannel))await send(log,card('joined','<@'+m.id+'> · account created <t:'+Math.floor(m.user.createdTimestamp/1000)+':R>'));
    joins.push(Date.now());while(joins[0]<Date.now()-60000)joins.shift();
    if(joins.length>=5){raidUntil=Date.now()+900000;await alert(guild,'Join spike · new arrivals need staff review for 15 minutes.')}
    if([25,50,100,200,500].includes(guild.memberCount))await send(find(guild,'welcome'),card('little milestone',guild.memberCount+' members ♡'));
