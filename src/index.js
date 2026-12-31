@@ -1,4 +1,5 @@
 import { startLauncher } from './ui/party.js';
+import { MUNCH_ID, handleMunchInteraction } from './ui/munch.js';
 import { memberWelcome } from './ui/memberWelcome.js';
 import { tempVoiceControls, tempVoicePrivacyControls, tempVoicePanel, tempVoiceInfo, privacyDescription, refreshTempVoiceWelcome } from './ui/tempVoice.js';
 import { manageGiveaway } from './services/giveawayLifecycle.js';
@@ -1341,6 +1342,12 @@ client.on('interactionCreate', async interaction => {
   }
   const feature=interactionFeature(interaction);
   if(feature&&!isFeatureEnabled(interaction.guildId,feature)) return interaction.reply({content:`${feature.replaceAll('_',' ')} is off in this server. Saved data and roles are retained.`,ephemeral:true});
+  if (interaction.guildId === MUNCH_ID) {
+    if (interaction.commandName?.startsWith('pza') || interaction.customId?.startsWith('pza')) {
+      return interaction.reply({content:'This feature is unavailable in Munch.', ephemeral:true});
+    }
+    if (await handleMunchInteraction(interaction)) return;
+  }
   if(await handleServerTools(interaction)) return;
   if (await handlePza(interaction)) return;
   if (interaction.isButton() && interaction.customId.startsWith('activity_leaderboard:')) {

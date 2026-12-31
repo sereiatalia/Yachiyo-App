@@ -1,7 +1,9 @@
 import { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
+import { MUNCH_ID, munchWelcome } from './munch.js';
 import { fileURLToPath } from 'node:url';
 
 export function memberWelcome(member) {
+  if (member.guild.id === MUNCH_ID) return munchWelcome(member);
   const allowedMentions = { users: [member.id], parse: [] };
   if (member.guild.id !== '1584863284476256321') {
     return { content: `🌷 Welcome <@${member.id}>! We’re happy to have you here. ♡`, allowedMentions };
