@@ -1,5 +1,5 @@
 import {Collection, PermissionFlagsBits as P, escapeMarkdown, AuditLogEvent} from 'discord.js';
-import {MUNCH_ID as g, memberId, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns, knownInviter, allShades, colorGroup} from '../ui/munch.js';
+import {MUNCH_ID as g, memberId, names, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns, knownInviter, allShades, colorGroup} from '../ui/munch.js';
 import {setupLogs,staffLog} from './munchLogs.js';
 import {handleBook} from './munchBook.js';
 import {query} from '../database/db.js';
@@ -280,7 +280,8 @@ async function weekly(ids,field){
 }
 export async function munchActivity(message,xp){
  const m=message.member;
- if(!m||!admitted(m)||!xp||message.channel.parentId===find(m.guild,'staff')?.id||message.channel.parentId===find(m.guild,'helpdesk')?.id)return;
+ const category=message.channel.isThread?.()?message.channel.parent?.parentId:message.channel.parentId;
+ if(!m||!admitted(m)||!xp||category===find(m.guild,'staff')?.id||category===find(m.guild,'helpdesk')?.id)return;
  await weekly([m.id],'chat');
  const level=chatLevelFromXp(xp);
  if(levels[level]&&(xp===1||level!==chatLevelFromXp(xp-1)))await m.roles.add(roleFor(m.guild,levels[level]).id);

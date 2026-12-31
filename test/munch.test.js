@@ -189,3 +189,9 @@ test('staff threads separate arrivals and departures, keep sensitive desks separ
  assert(!privateHub(hub));
  cache.clear();assert(!privateHub(hub));
 });
+
+test('staff log threads do not feed the weekly chat ranking',async()=>{
+ const {munchActivity}=await import('../src/services/munch.js');
+ const guild={channels:{cache:new Collection([['s',{name:names.staff,id:'s'}],['h',{name:names.helpdesk,id:'h'}]])}};
+ await munchActivity({member:{...member,guild,roles:{cache:new Set([memberId])}},channel:{isThread:()=>true,parentId:'logs',parent:{parentId:'s'}}},5);
+});
