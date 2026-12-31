@@ -174,3 +174,18 @@ test('three private intro pages preview, publish once, edit in place and reject 
  assert.match(post.embeds[0].title,/Mochi/);
  assert.match(post.embeds[0].description,/Bunnies/);
 });
+
+test('staff threads separate arrivals and departures, keep sensitive desks separate and reject public access',async()=>{
+ const {logRoutes,privateHub}=await import('../src/services/munchLogs.js');
+ const routes=logRoutes({server:'s',join:'j',leave:'l',mod:'m',chat:'c',alerts:'a'});
+ assert.equal(routes.members,'j');assert.equal(routes['member-leave'],'l');
+ assert.equal(routes['message-edited'],'c');assert.equal(routes['message-deleted'],'c');
+ assert.equal(routes.kick,'m');assert.equal(routes.curse,'m');assert.equal(routes.server,'s');
+ assert.equal(routes.alerts,'a');assert(!routes.confessions&&!routes.reports);
+ const cache=new Collection([[MUNCH_ID,{deny:new PermissionsBitField(P.ViewChannel),allow:new PermissionsBitField()}]]);
+ const hub={guildId:MUNCH_ID,id:'1588090660840284163',permissionOverwrites:{cache},guild:{roles:{cache:new Collection()}}};
+ assert(privateHub(hub));
+ cache.set(memberId,{type:0,allow:new PermissionsBitField(P.ViewChannel)});
+ assert(!privateHub(hub));
+ cache.clear();assert(!privateHub(hub));
+});

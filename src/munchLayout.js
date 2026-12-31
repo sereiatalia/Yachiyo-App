@@ -37,6 +37,9 @@ export async function layout(apply){
  assert.equal(member.permissions,'0');
  const extra=await listTempVoiceChannels();
  const used=new Set();
+ await tables();
+ const threaded=await load('logs:ready');
+ if(threaded)kids.staff=['staffchat','reports','anonlogs','staffvc'];
  for(const [cat,keys] of Object.entries(kids)){
    for(const key of [cat,...keys]){
      const type=key===cat?4:(cat==='rooms'||key==='staffvc')?2:0;
@@ -94,7 +97,8 @@ export async function layout(apply){
  await r.patch(R.guild(g),{body:{default_message_notifications:1,verification_level:Math.max(2,server.verification_level),explicit_content_filter:2,afk_channel_id:c.afk.id,afk_timeout:900,system_channel_flags:server.system_channel_flags|1}});
  const restricted=P.MentionEveryone|P.CreateInstantInvite|P.ManageWebhooks|P.ManageRoles|P.ManageChannels|P.ManageGuild;
  if(BigInt(everyone.permissions)&restricted)await r.patch(R.guildRole(g,g),{body:{permissions:String(BigInt(everyone.permissions)&~restricted)}});
- for(const [key,target] of Object.entries({confessions:'anonlogs',members:'joinlogs','member-leave':'joinlogs',welcome:'welcome'}))await setAuditCategoryChannel(g,key,c[target].id);
+ for(const [key,target] of Object.entries({confessions:'anonlogs',...threaded?{}:{members:'joinlogs','member-leave':'joinlogs'},welcome:'welcome'}))await setAuditCategoryChannel(g,key,c[target].id);
+ if(threaded){c.alerts={id:(await load('logs:threads')).alerts};return roles;}
  const rulesRoute=R.guildAutoModerationRules(g);
  try{
    const current=await r.get(rulesRoute);

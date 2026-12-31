@@ -1,4 +1,5 @@
 import { AttachmentBuilder, EmbedBuilder } from 'discord.js';
+import { privateHub } from './munchLogs.js';
 import { MUNCH_ID } from '../ui/munch.js';
 import { query } from '../database/db.js';
 
@@ -141,6 +142,7 @@ export async function sendAuditLog(client, guild, payload) {
   const channelId = payload.channelId ?? settings.audit_channels?.[category] ?? settings.log_channel_id;
   if (!channelId) return;
   const channel = await client.channels.fetch(channelId).catch(() => null);
+  if (guild.id===MUNCH_ID && channel?.isThread() && !privateHub(channel.parent)) return;
   if (channel?.isTextBased()) {
     const uploaded = payload.eventType === 'message.delete' ? await reuploadDeletedAttachments(payload.data?.attachmentDetails) : { files: [], failedUrls: [] };
     const uploadedDetails = uploaded.files.map(file => ({ name: file.name, contentType: file.contentType, url: file.previewUrl }));
@@ -148,7 +150,7 @@ export async function sendAuditLog(client, guild, payload) {
     if (uploaded.files.length) message.files = uploaded.files.map(file => file.attachment);
     // Re-uploading turns deleted media into native Discord attachments: images
     // preview and videos/files render as normal attachments in the audit channel.
-    await channel.send(message).catch(() => null);
+    await channel.send(message).catch(error => console.error('[audit delivery]',category,error.code));
   }
 }
 

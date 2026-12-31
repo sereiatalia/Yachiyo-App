@@ -1,5 +1,6 @@
 import {Collection, PermissionFlagsBits as P, escapeMarkdown, AuditLogEvent} from 'discord.js';
 import {MUNCH_ID as g, memberId, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns, knownInviter, allShades, colorGroup} from '../ui/munch.js';
+import {setupLogs,staffLog} from './munchLogs.js';
 import {handleBook} from './munchBook.js';
 import {query} from '../database/db.js';
 import {saveAutoReacts,getAutoReacts} from './autoReactService.js';
@@ -18,9 +19,9 @@ let raidUntil=0;
 const recent=()=>Date.now()<raidUntil;
 const link=(guild,k)=>find(guild,k)?.toString()||k;
 const send=(channel,embed,components=[])=>channel.send({embeds:[embed],components,allowedMentions:safe});
-function alert(guild,text){
- const channel=find(guild,'alerts');
- if(channel&&!channel.permissionsFor(guild.roles.everyone).has(P.ViewChannel))return send(channel,card('staff notice',text));
+async function alert(guild,text){
+ const channel=await staffLog(guild,'alerts');
+ if(channel)return send(channel,card('staff notice',text));
 }
 async function serial(id,fn){
  const previous=tasks.get(id)||Promise.resolve();
@@ -43,8 +44,8 @@ async function grant(m){
 }
 const modal=(id,title,...fields)=>({custom_id:id,title,components:fields.map(([key,label,max_length,style=1])=>row({type:4,custom_id:key,label,style,required:true,max_length}))});
 async function review(m,reason,source){
- const channel=find(m.guild,'alerts');
- if(!channel||channel.permissionsFor(m.guild.roles.everyone).has(P.ViewChannel))throw Error('Private review channel missing');
+ const channel=await staffLog(m.guild,'alerts');
+ if(!channel)throw Error('Private review channel missing');
  const key='review:'+m.id,old=await load(key);
  if(old?.joined===m.joinedTimestamp&&old.source===source)return;
  const ref=m.id+':'+m.joinedTimestamp;
@@ -383,8 +384,8 @@ export async function startMunch(client,paused){
  }
  on('guildMemberAdd',async m=>{
    if(m.user.bot)return;
-   const log=find(guild,'joinlogs');
-   if(log&&!log.permissionsFor(guild.roles.everyone).has(P.ViewChannel))await send(log,card('joined','<@'+m.id+'> · account created <t:'+Math.floor(m.user.createdTimestamp/1000)+':R>'));
+   const log=await staffLog(guild,'members');
+   if(log)await send(log,card('joined','<@'+m.id+'> · account created <t:'+Math.floor(m.user.createdTimestamp/1000)+':R>'));
    joins.push(Date.now());while(joins[0]<Date.now()-60000)joins.shift();
    if(joins.length>=5){raidUntil=Date.now()+900000;await alert(guild,'Join spike · new arrivals need staff review for 15 minutes.')}
    if([25,50,100,200,500].includes(guild.memberCount))await send(find(guild,'welcome'),card('little milestone',guild.memberCount+' members ♡'));
@@ -417,5 +418,6 @@ export async function startMunch(client,paused){
  setInterval(()=>tick().catch(console.error),60000).unref();
  if(!paused(g)&&!await load('bunnies:v1'))await setupBunnies(guild);
  else if(!paused(g)&&!await load('book:v2'))await refreshIntro(guild);
+ if(!paused(g))await setupLogs(guild,load,save);
 }
 

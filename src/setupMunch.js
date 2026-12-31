@@ -110,12 +110,13 @@ async function choices(roles){
 }
 async function updateMunch(){
  const channels=await r.get(R.guildChannels(g));
- for(const key of ['roles','colors','intros','boost','confessions','anonlogs','staff','alerts','tickets','verify','rules','joinlogs','modlogs','botlogs','reports']){
+ for(const key of ['roles','colors','intros','boost','confessions','anonlogs','staff','tickets','verify','rules','reports',...await load('logs:ready')?[]:['alerts','joinlogs','modlogs','botlogs']]){
    const found=channels.filter(x=>x.name===names[key]&&x.type===(key==='staff'?4:0));
    if(found.length!==1)throw Error('Check '+key);
    c[key]=found[0];
  }
  const privateRoom=x=>x.permission_overwrites.some(o=>o.id===g&&(BigInt(o.deny)&1024n))&&!x.permission_overwrites.some(o=>o.id==='1588090630783901859'&&(BigInt(o.allow)&1024n));
+ if(!await load('logs:ready')){
  for(const key of ['anonlogs','alerts','joinlogs','modlogs','botlogs','reports','staff'])if(!privateRoom(c[key]))throw Error('Unsafe '+key);
  for(const [k,name] of [['messages','chat・logs'],['server','server・logs']]){
    const found=channels.find(x=>x.name===name);
@@ -124,6 +125,8 @@ async function updateMunch(){
  }
  for(const [category,k] of Object.entries({'message-deleted':'messages','message-edited':'messages',messages:'messages',members:'joinlogs','member-leave':'joinlogs',moderation:'modlogs',kick:'modlogs',curse:'modlogs',server:'server'}))await setAuditCategoryChannel(g,category,c[k].id);
  await setLogChannel(g,c.botlogs.id);
+ }
+ if(!privateRoom(c.anonlogs)||!privateRoom(c.reports)||!privateRoom(c.staff))throw Error('Check private channels');
  const route=R.channelMessages(c.anonlogs.id);
  let before,redacted=0;
  do{
