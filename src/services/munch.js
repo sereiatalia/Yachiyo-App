@@ -130,6 +130,30 @@ export async function sharedInvite(guild,botId){
 export function qotdPost(roleId,question){
  return {content:'୨୧　<@&'+roleId+'>',embeds:[card('question of the day',question)],allowedMentions:{parse:[],roles:[roleId]}};
 }
+export function reserveLetter(i){
+ const key=i.user.id+':anon';
+ if(cooldowns.get(key)>Date.now())return false;
+ cooldowns.set(key,Infinity);
+ return true;
+}
+
+export function releaseLetter(i){
+ const key=i.user.id+':anon';
+ if(cooldowns.get(key)===Infinity)cooldowns.delete(key);
+}
+
+// Only called on the sender's ephemeral deferred reply.
+export async function letterSent(i,content){
+ const until=Date.now()+10000;
+ cooldowns.set(i.user.id+':anon',until);
+ async function tick(){
+   const left=Math.ceil((until-Date.now())/1000);
+   await i.editReply({content:content+'\n♡　'+(left>0?'Send again in '+left+'s':'You can send again!')});
+   if(left>0)setTimeout(()=>tick().catch(()=>{}),Math.max(0,until-Date.now()-(left-1)*1000)).unref();
+ }
+ return tick();
+}
+
 export async function handleMunchInteraction(i){
  const id=i.customId||'',guild=i.guild;
  const tell=content=>i.deferred?i.editReply({content,allowedMentions:safe}):i.reply({content,ephemeral:true,allowedMentions:safe});
@@ -175,7 +199,14 @@ export async function handleMunchInteraction(i){
    await tell('Copy this little note ♡\n\n```\n꒰ᐢ. .ᐢ꒱  come hang out with me in Munch ♡\nWe can chat, watch movies or share a cozy call.\nAt the entrance, put @'+i.user.username+' as your inviter.\n'+invite.url+'\n```');
    return true;
  }
- if(id==='confession_submit'||(i.isModalSubmit?.()&&id.startsWith('confession_reply:'))||id==='munch:report'||id==='munch:post'){
+ if(i.commandName==='confession'||id.startsWith('confession_submit')||id.startsWith('confession_reply')){
+   const until=cooldowns.get(i.user.id+':anon');
+   if(until>Date.now()){
+     await tell(until===Infinity?'Your letter is sending ♡':'Please wait '+Math.ceil((until-Date.now())/1000)+'s ♡ Check your private timer.');
+     return true;
+   }
+ }
+ if(id==='munch:report'||id==='munch:post'){
    const key=i.user.id+':'+id.split(':')[0];
    if(cooldowns.get(key)>Date.now()){await tell('Give it a minute before posting again ♡');return true}
    cooldowns.set(key,Date.now()+60000);

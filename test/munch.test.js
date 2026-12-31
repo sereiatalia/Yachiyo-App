@@ -101,3 +101,32 @@ test('Munch intro fields are optional except nickname and bunny icons are distin
  assert.equal(new Set(pics.map(x=>x.toString('base64'))).size,6);
  for(const x of pics)assert(x.length<256*1024&&x.readUInt32BE(16)===128);
 });
+
+test('private letter timer is shared across replies but independent per member',async t=>{
+ const {reserveLetter,releaseLetter,letterSent,handleMunchInteraction}=await import('../src/services/munch.js');
+ t.mock.timers.enable({apis:['Date','setTimeout'],now:123456});
+ const edits=[];
+ let blocked;
+ const i={user:{id:'timer'},member:{...member,roles:{cache:new Set([memberId])}},guild:member.guild,
+   customId:'confession_reply:3:thread',editReply:x=>edits.push(x.content),reply:x=>blocked=x};
+ assert(reserveLetter(i));
+ assert(!reserveLetter(i));
+ releaseLetter(i);
+ assert(reserveLetter(i));
+ await letterSent(i,'Sent');
+ releaseLetter(i);
+ assert.match(edits[0],/10s/);
+ assert.equal(await handleMunchInteraction({...i,user:{id:'another'}}),false);
+ for(let n=1;n<=10;n++){
+   t.mock.timers.tick(1000);
+   await Promise.resolve();
+   if(n<10)assert(edits.at(-1).endsWith((10-n)+'s'));
+   if(n===6){
+     assert(await handleMunchInteraction(i));
+     assert(blocked.ephemeral);
+     assert.match(blocked.content,/4s/);
+   }
+ }
+ assert.match(edits.at(-1),/can send again/);
+ assert.equal(await handleMunchInteraction(i),false);
+});

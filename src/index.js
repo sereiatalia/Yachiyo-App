@@ -1,6 +1,6 @@
 import { startLauncher } from './ui/party.js';
 import { MUNCH_ID, memberId, admitted, find as munchChannel, munchWelcome, row as munchRow, button as munchButton } from './ui/munch.js';
-import { startMunch, handleMunchInteraction, reactMunch, munchActivity } from './services/munch.js';
+import { reserveLetter, releaseLetter, letterSent, startMunch, handleMunchInteraction, reactMunch, munchActivity } from './services/munch.js';
 import { memberWelcome } from './ui/memberWelcome.js';
 import { tempVoiceControls, tempVoicePrivacyControls, tempVoicePanel, tempVoiceInfo, privacyDescription, refreshTempVoiceWelcome } from './ui/tempVoice.js';
 import { manageGiveaway } from './services/giveawayLifecycle.js';
@@ -1740,6 +1740,8 @@ client.on('interactionCreate', async interaction => {
     }
   }
   if (interaction.isModalSubmit() && interaction.customId === 'confession_submit') {
+    const munch=interaction.guildId===MUNCH_ID;
+    if(munch&&!reserveLetter(interaction))return interaction.reply({content:'Please wait for your letter ♡',ephemeral:true});
     try {
       await interaction.deferReply({ephemeral:true});
       const content=interaction.fields.getTextInputValue('confession_content').trim();
@@ -1759,13 +1761,18 @@ client.on('interactionCreate', async interaction => {
       const message=await channel.send({embeds:[confessionEmbed],components:[buttons],allowedMentions:{parse:[]}});
       await attachConfessionMessage(row.id,channelId,message.id);
       if(interaction.guildId!==MUNCH_ID)await sendAuditLog(client,interaction.guild,{eventType:'confession.create',actorId:interaction.user.id,targetId:channelId,data:{senderName:interaction.member?.displayName || interaction.member?.nick || interaction.user.globalName || interaction.user.username,summary:'A new confession was submitted.',confession:content,confessionId:row.confession_number,serverName:interaction.guild?.name ?? 'this server'}});
-      return interaction.editReply({content:'💌 Your confession was submitted anonymously.'});
+      const receipt='💌 Your confession was submitted anonymously.';
+      return munch?letterSent(interaction,receipt):interaction.editReply({content:receipt});
     } catch(error) {
       console.error('[CONFESSION]',error.code||error.name);
       return interaction.editReply({content:'Yachiyo could not save that confession. Please try again.'});
+    } finally {
+      if(munch)releaseLetter(interaction);
     }
   }
   if (interaction.isModalSubmit() && interaction.customId.startsWith('confession_reply:')) {
+    const munch=interaction.guildId===MUNCH_ID;
+    if(munch&&!reserveLetter(interaction))return interaction.reply({content:'Please wait for your letter ♡',ephemeral:true});
     try {
       await interaction.deferReply({ephemeral:true});
       const parts=interaction.customId.split(':');
@@ -1797,10 +1804,13 @@ client.on('interactionCreate', async interaction => {
         await recipient.send({embeds:[anonymousEmbed]});
       }
       if(interaction.guildId!==MUNCH_ID)await sendAuditLog(client,interaction.guild,{eventType:'confession.reply',actorId:interaction.user.id,targetId:confession.channel_id,data:{senderName:interaction.member?.displayName || interaction.member?.nick || interaction.user.globalName || interaction.user.username,channelName:interaction.guild.channels.cache.get(confession.channel_id)?.name ?? 'confessions',summary:'An anonymous '+mode+' reply was sent for confession #'+confession.confession_number+'.',confession:content,confessionId:confession.confession_number,serverName}});
-      return interaction.editReply({content:'✅ Your anonymous reply was sent.'});
+      const receipt='✅ Your anonymous reply was sent.';
+      return munch?letterSent(interaction,receipt):interaction.editReply({content:receipt});
     } catch(error) {
       console.error('[CONFESSION_REPLY]',error.code||error.name);
       return interaction.editReply({content:'Yachiyo could not send that reply.'});
+    } finally {
+      if(munch)releaseLetter(interaction);
     }
   }
   if (interaction.isButton() && interaction.customId === 'confession_submit_again') {
