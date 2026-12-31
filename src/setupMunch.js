@@ -1,5 +1,5 @@
 import {Routes as R} from 'discord.js';
-import {MUNCH_ID as g,groups,shades,levels,card,button,row,safe,ticketMenu} from './ui/munch.js';
+import {MUNCH_ID as g,names,groups,shades,levels,card,button,row,safe,ticketMenu} from './ui/munch.js';
 import {art} from './ui/munchArt.js';
 import {load,save} from './services/munch.js';
 import {setTicketPanel} from './services/ticketService.js';
@@ -52,7 +52,9 @@ async function choices(roles){
  const base=refreshed.find(x=>x.id==='1588090630783901859');
  const ordered=refreshed.filter(x=>!Object.keys(shades).some(k=>roleIds[k]===x.id)).sort((a,b)=>a.position-b.position||Number(BigInt(b.id)-BigInt(a.id)));
  const start=ordered.indexOf(base)+1;
- await r.patch(R.guildRoles(g),{body:Object.keys(shades).map((k,i)=>({id:roleIds[k],position:start+i}))});
+ if(refreshed.find(x=>x.tags?.bot_id===app).position>=start+Object.keys(shades).length){
+   await r.patch(R.guildRoles(g),{body:Object.keys(shades).map((k,i)=>({id:roleIds[k],position:start+i}))});
+ }else console.log('Color ordering needs higher bot position');
  console.log('Roles ready');
  const route=R.applicationEmojis(app),{items}=await r.get(route);
  const emojis={};
@@ -96,7 +98,16 @@ async function choices(roles){
  }
 }
 try{
+ if(process.argv.includes('--choices')){
+   const channels=await r.get(R.guildChannels(g));
+   for(const k of ['roles','colors']){
+     c[k]=channels.find(x=>x.type===0&&x.name===names[k]);
+     if(!c[k])throw Error('Missing '+k);
+   }
+   await choices(await r.get(R.guildRoles(g)));
+ }else{
  const roles=await layout(process.argv.includes('--apply'));
  if(roles){await panels();await choices(roles);console.log('Munch complete')}
+ }
 }catch(e){console.error(e.code,e.message.slice(0,250),e.stack?.split('\n').filter(l=>l.includes('/src/')).slice(0,2));process.exitCode=1}
 finally{await db.end()}

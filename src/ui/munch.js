@@ -8,7 +8,7 @@ export const names={
  chat:'chat・❞',media:'𐙚・media',littlemoments:'dump・♡',diary:'ᝰ・diary',mood:'mood・☁️',confessions:'anon・୨୧',
  hangouts:'games・☆',lookingtoplay:'୨୧・invites',polls:'polls・⸝⸝',bots:'𐙚・bots',qotd:'qotd・🍓',ranks:'ranks・✧',
  lounge:'lounge・ᙏ̤̫',sleepy:'sleepy・ᶻz',games:'games・☆',study:'study・ᝰ',createroom:'୨୧・create',afk:'afk・☾',
- help:'help・♡',suggestions:'𐙚・ideas',tickets:'tickets・><',staffchat:'staff・❞',reports:'reports・ᝰ',modlogs:'mod・logs',botlogs:'bot・logs',anonlogs:'anon・logs',joinlogs:'join・logs',alerts:'alerts・!',staffvc:'staff・♡'
+ help:'help・♡',suggestions:'𐙚・ideas',tickets:'tickets・',staffchat:'staff・❞',reports:'reports・ᝰ',modlogs:'mod・logs',botlogs:'bot・logs',anonlogs:'anon・logs',joinlogs:'join・logs',alerts:'alerts・',staffvc:'staff・♡'
 };
 export const levels={1:'baby bun',5:'sleepy bun',10:'sugar bun',20:'fluffy bun',30:'berry bun',50:'angel bun',75:'royal bun',100:'moon bunny'};
 export const shades={'Strawberry Milk':'ff9fbe','Cotton Candy':'ffc4da','Pink Lemonade':'ffb1ca','Cherry Cream':'e9799f',Rosewater:'d98ca4','Bunny Blush':'f5a6b8','Whipped Cream':'fff1f5',Marshmallow:'e9dde5','Lavender Milk':'d8bfe9','Blueberry Cream':'bec9f3','Peach Milk':'ffc5b9','Cocoa Cream':'bb9297','Dusty Ribbon':'b888a0',Moonlight:'aaa3c2'};
@@ -32,6 +32,11 @@ export function munchWelcome(m,bye=false){
  'ʚ 🎀 ɞ　__***welcome to ᙏ̤̫unch !!***__\n\n・start here, little bun ！\n𐙚　﹒　'+dest('rules')+'\nᝰ　﹒　'+dest('verify')+'\n୨୧　﹒　'+dest('tickets')+'\n\n˚₊‧　***thanks for joining <3***　‧₊˚';
  return {content:'♡　﹒　'+(bye?n:'<@'+m.id+'>')+'　　𐙚　　'+(bye?'gbye':'welc')+' ！',allowedMentions:{parse:[],users:bye?[]:[m.id]},
  embeds:[{color:pink,author:{name:m.displayName||m.user.username,icon_url:m.user.displayAvatarURL()},description:body,thumbnail:{url:MUNCH_ART},footer:{text:m.guild.memberCount+' members　♡'},timestamp:new Date().toISOString()}]};
+}
+export function knownInviter(members, user, source){
+ const name=source.trim().replace(/^@/,'').toLowerCase();
+ return name.length>=2&&members.filter(m=>m.id!==user&&!m.user.bot&&m.roles.cache.has(memberId)&&
+   [m.user.username,m.user.globalName,m.displayName].some(n=>n?.toLowerCase()===name)).size===1;
 }
 export function concerns(m,raid=false){
  const reasons=[];

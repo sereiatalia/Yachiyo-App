@@ -1,5 +1,5 @@
 import {PermissionFlagsBits as P, escapeMarkdown, AuditLogEvent} from 'discord.js';
-import {MUNCH_ID as g, memberId, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns} from '../ui/munch.js';
+import {MUNCH_ID as g, memberId, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns, knownInviter} from '../ui/munch.js';
 import {query} from '../database/db.js';
 import {dailyQuestion} from './communityPrompts.js';
 import {chatLevelFromXp} from './activityLeaderboardService.js';
@@ -88,6 +88,10 @@ async function verify(i,id,tell){
    }
    const reasons=concerns(m,recent()),source=get('source');
    if(source.length<2||/https?:|discord\.gg|free nitro|@everyone/i.test(source))reasons.push('invitation needs confirmation');
+   if(!reasons.length){
+     const members=await guild.members.list({limit:1000}).catch(()=>null);
+     if(!members||!knownInviter(members,user,source))reasons.push('inviter not confirmed');
+   }
    const existing=await load('review:'+user);
    if(existing?.joined===m.joinedTimestamp||reasons.length){
      await review(m,reasons.join(' · '),source);
@@ -121,7 +125,7 @@ export async function handleMunchInteraction(i){
    }
    return false;
  }
- if(!admitted(i.member)&&find(guild,'verify')){await tell('Please enter through '+link(guild,'verify')+' first ♡');return true}
+ if(!admitted(i.member)){await tell('Please enter through '+link(guild,'verify')+' first ♡');return true}
  if(id==='confession_submit'||id.startsWith('confession_reply_submit')||id==='munch:report'||id==='munch:post'){
    const key=i.user.id+':'+id.split(':')[0];
    if(cooldowns.get(key)>Date.now()){await tell('Give it a minute before posting again ♡');return true}
