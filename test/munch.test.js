@@ -85,3 +85,19 @@ test('only the QOTD role can ping and invites are private and include the invite
  assert.equal(calls,1);assert(reply.content.includes('@mochi')&&reply.content.includes('https://discord.gg/test'));
  assert(!reply.content.includes('@bun')&&!reply.content.includes('7 days'));
 });
+
+test('Munch intro fields are optional except nickname and bunny icons are distinct',async()=>{
+ const {book,bookTemplate}=await import('../src/ui/munch.js');
+ const {handleMunchInteraction}=await import('../src/services/munch.js');
+ for(const field of ['Nickname','Gender','Age','Birthday','Height','Hometown','Course/School','Job/Workplace','Languages Spoken','Motto in Life'])assert(bookTemplate.includes(field));
+ assert.equal(book.length,5);
+ const m={...member,roles:{cache:new Set([memberId])}};
+ for(const customId of ['munch:intro','munch:extras']){
+   let form;
+   await handleMunchInteraction({customId,member:m,guild:m.guild,showModal:f=>form=f});
+   assert.deepEqual(form.components.map(r=>r.components[0].required),[true,false,false,false,false]);
+ }
+ const pics=['letter','paw','hello','hug','ribbon','sparkle'].map(k=>art(k,'badge'));
+ assert.equal(new Set(pics.map(x=>x.toString('base64'))).size,6);
+ for(const x of pics)assert(x.length<256*1024&&x.readUInt32BE(16)===128);
+});

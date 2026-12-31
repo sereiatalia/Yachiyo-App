@@ -34,7 +34,31 @@ export function art(title,kind='banner',color=pink){
    x.beginPath();x.moveTo(0,45);x.bezierCurveTo(-105,-25,-25,-70,0,-31);x.bezierCurveTo(25,-70,105,-25,0,45);
    x.fillStyle=c;x.fill();x.lineWidth=4;x.strokeStyle=edge;x.stroke();oval(-29,-22,10,5,white,-.7);x.restore();
  }
- if(kind==='banner'){
+ if(kind==='badge'){
+   if(title==='paw'){
+     for(const d of [-1,1]){
+       oval(64+d*17,28,13,19,white,d*.2,4);oval(64+d*44,51,12,17,white,d*.45,4);
+     }
+     oval(64,86,42,33,white,0,4);heart(64,86,.49,pink);
+   }else{
+     bun(64,70,.79);
+     if(title==='letter'){
+       x.fillStyle='#ffe3ed';x.strokeStyle=edge;x.lineWidth=4;x.beginPath();x.roundRect(20,78,88,45,7);x.fill();x.stroke();
+       x.beginPath();x.moveTo(22,82);x.lineTo(64,108);x.lineTo(106,82);x.stroke();heart(64,102,.24,'#f487ad');
+     }else if(title==='ribbon')bow(64,101,25);
+     else if(title==='sparkle'){
+       for(const [a,b,r] of [[22,92,19],[99,28,14],[104,100,12]]){
+         x.beginPath();for(let i=0;i<8;i++){const radius=i%2?r*.42:r;x.lineTo(a+Math.cos(i*Math.PI/4)*radius,b+Math.sin(i*Math.PI/4)*radius)}
+         x.closePath();x.fillStyle='#fff1ce';x.strokeStyle=edge;x.lineWidth=3;x.fill();x.stroke();
+       }
+     }else if(title==='hug'){
+       heart(64,101,.54,'#fa94b9');for(const d of [-1,1])oval(64+d*27,100,10,13,white,d*.55,3);
+     }else if(title==='hello'){
+       oval(100,91,19,20,white,0,3);oval(100,95,8,6,pink);
+       for(const d of [-1,0,1])oval(100+d*9,83+Math.abs(d)*3,3.5,4,pink);
+     }
+   }
+ }else if(kind==='banner'){
    x.fillStyle='#fff3f6';x.fillRect(0,0,1080,264);
    x.fillStyle='rgba(244,162,187,.19)';
    for(let i=0;i<1080;i+=48){x.fillRect(i,0,24,264);x.fillRect(0,i,1080,24)}

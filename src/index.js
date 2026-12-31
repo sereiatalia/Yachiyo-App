@@ -1741,42 +1741,46 @@ client.on('interactionCreate', async interaction => {
   }
   if (interaction.isModalSubmit() && interaction.customId === 'confession_submit') {
     try {
+      await interaction.deferReply({ephemeral:true});
       const content=interaction.fields.getTextInputValue('confession_content').trim();
-      const channelId=await getConfessionChannel(interaction.guildId);
-      if(!channelId) return interaction.reply({content:'💌 Confessions are not set up yet. Ask an administrator to run /confession-setup.',ephemeral:true});
+      const channelId=interaction.guildId===MUNCH_ID?munchChannel(interaction.guild,'confessions')?.id:await getConfessionChannel(interaction.guildId);
+      if(!channelId) return interaction.editReply({content:'💌 Confessions are not set up yet. Ask an administrator to run /confession-setup.'});
+      const channel=await client.channels.fetch(channelId).catch(()=>null);
+      if(!channel?.isTextBased()||channel.guildId!==interaction.guildId)return interaction.editReply('The confession channel is unavailable.');
+      if(!content)return interaction.editReply('Please write a letter first.');
       const row=await createConfession({guildId:interaction.guildId,authorId:interaction.user.id,content});
       const confessionEmbed=new EmbedBuilder().setColor(0xf3a6c7).setTitle('💌 Confession (#'+row.confession_number+')').setDescription('> '+content.replace(/\n/g,'\n> ')+'\n\nHey anon! Please use this space wisely.');
       const buttons=new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('confession_submit_again').setLabel('Submit a confession (ง •̀_•́)ง').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId('confession_reply:'+row.id).setLabel('Reply ◎☆').setStyle(ButtonStyle.Danger)
       );
-      const channel=await client.channels.fetch(channelId).catch(()=>null);
-      if(!channel?.isTextBased()) return interaction.reply({content:'The configured confession channel is unavailable.',ephemeral:true});
-      if(interaction.guildId===MUNCH_ID){confessionEmbed.setTitle('ᝰ　little letter　♡　'+row.confession_number);buttons.addComponents(munchButton('Report','munch:report'));}
-      const message=await channel.send({embeds:[confessionEmbed],components:[buttons]});
+
+      if(interaction.guildId===MUNCH_ID){confessionEmbed.setTitle('ᝰ　little letter　♡　'+row.confession_number);buttons.addComponents(new ButtonBuilder().setLabel('Report').setCustomId('munch:report').setStyle(ButtonStyle.Secondary));}
+      const message=await channel.send({embeds:[confessionEmbed],components:[buttons],allowedMentions:{parse:[]}});
       await attachConfessionMessage(row.id,channelId,message.id);
-      await sendAuditLog(client,interaction.guild,{eventType:'confession.create',actorId:interaction.user.id,targetId:channelId,data:{senderName:interaction.member?.displayName || interaction.member?.nick || interaction.user.globalName || interaction.user.username,summary:'A new confession was submitted.',confession:content,confessionId:row.confession_number,serverName:interaction.guild?.name ?? 'this server'}});
-      return interaction.reply({content:'💌 Your confession was submitted anonymously.',ephemeral:true});
+      if(interaction.guildId!==MUNCH_ID)await sendAuditLog(client,interaction.guild,{eventType:'confession.create',actorId:interaction.user.id,targetId:channelId,data:{senderName:interaction.member?.displayName || interaction.member?.nick || interaction.user.globalName || interaction.user.username,summary:'A new confession was submitted.',confession:content,confessionId:row.confession_number,serverName:interaction.guild?.name ?? 'this server'}});
+      return interaction.editReply({content:'💌 Your confession was submitted anonymously.'});
     } catch(error) {
-      console.error('[CONFESSION]',error);
-      return interaction.reply({content:'Yachiyo could not save that confession. Please try again.',ephemeral:true});
+      console.error('[CONFESSION]',error.code||error.name);
+      return interaction.editReply({content:'Yachiyo could not save that confession. Please try again.'});
     }
   }
   if (interaction.isModalSubmit() && interaction.customId.startsWith('confession_reply:')) {
     try {
+      await interaction.deferReply({ephemeral:true});
       const parts=interaction.customId.split(':');
       const confessionId=parts[1];
       const mode=parts[2];
       const content=interaction.fields.getTextInputValue('confession_reply_content').trim();
       const confession=await getConfession(confessionId,interaction.guildId);
-      if(!confession) return interaction.reply({content:'That confession no longer exists.',ephemeral:true});
+      if(!confession) return interaction.editReply({content:'That confession no longer exists.'});
       await createConfessionReply({confessionId,guildId:interaction.guildId,authorId:interaction.user.id,mode,content});
       const serverName=interaction.guild?.name ?? 'this server';
       const anonymousEmbed=new EmbedBuilder().setColor(0xf3a6c7).setTitle('💬 Anonymous reply • '+serverName+' • Confession #'+confession.confession_number).setDescription('> '+content.replace(/\n/g,'\n> ')+'\n\n*Anonymous reply from Yachiyo.*');
       if(mode==='thread') {
         const channel=await client.channels.fetch(confession.channel_id).catch(()=>null);
         const message=channel?.messages?.fetch?await channel.messages.fetch(confession.message_id).catch(()=>null):null;
-        if(!message) return interaction.reply({content:'The original confession message could not be found.',ephemeral:true});
+        if(!message) return interaction.editReply({content:'The original confession message could not be found.'});
         const thread=message.thread??await message.startThread({name:'Confession #'+confession.confession_number+' replies',autoArchiveDuration:1440});
         const threadReply=await thread.send({embeds:[anonymousEmbed]});
         const originalSender=await client.users.fetch(confession.author_user_id).catch(()=>null);
@@ -1789,14 +1793,14 @@ client.on('interactionCreate', async interaction => {
         }
       } else {
         const recipient=await client.users.fetch(confession.author_user_id).catch(()=>null);
-        if(!recipient) return interaction.reply({content:'The confession sender could not be reached.',ephemeral:true});
-        await recipient.send({embeds:[anonymousEmbed]}).catch(()=>null);
+        if(!recipient) return interaction.editReply({content:'The confession sender could not be reached.'});
+        await recipient.send({embeds:[anonymousEmbed]});
       }
-      await sendAuditLog(client,interaction.guild,{eventType:'confession.reply',actorId:interaction.user.id,targetId:confession.channel_id,data:{senderName:interaction.member?.displayName || interaction.member?.nick || interaction.user.globalName || interaction.user.username,channelName:interaction.guild.channels.cache.get(confession.channel_id)?.name ?? 'confessions',summary:'An anonymous '+mode+' reply was sent for confession #'+confession.confession_number+'.',confession:content,confessionId:confession.confession_number,serverName}});
-      return interaction.reply({content:'✅ Your anonymous reply was sent.',ephemeral:true});
+      if(interaction.guildId!==MUNCH_ID)await sendAuditLog(client,interaction.guild,{eventType:'confession.reply',actorId:interaction.user.id,targetId:confession.channel_id,data:{senderName:interaction.member?.displayName || interaction.member?.nick || interaction.user.globalName || interaction.user.username,channelName:interaction.guild.channels.cache.get(confession.channel_id)?.name ?? 'confessions',summary:'An anonymous '+mode+' reply was sent for confession #'+confession.confession_number+'.',confession:content,confessionId:confession.confession_number,serverName}});
+      return interaction.editReply({content:'✅ Your anonymous reply was sent.'});
     } catch(error) {
-      console.error('[CONFESSION_REPLY]',error);
-      return interaction.reply({content:'Yachiyo could not send that reply.',ephemeral:true});
+      console.error('[CONFESSION_REPLY]',error.code||error.name);
+      return interaction.editReply({content:'Yachiyo could not send that reply.'});
     }
   }
   if (interaction.isButton() && interaction.customId === 'confession_submit_again') {

@@ -1,6 +1,8 @@
 import {Collection, PermissionFlagsBits as P, escapeMarkdown, AuditLogEvent} from 'discord.js';
-import {MUNCH_ID as g, memberId, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns, knownInviter, book, bookTemplate, allShades, colorGroup} from '../ui/munch.js';
+import {MUNCH_ID as g, memberId, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns, knownInviter, book, extraBook, bookTemplate, allShades, colorGroup} from '../ui/munch.js';
 import {query} from '../database/db.js';
+import {saveAutoReacts,getAutoReacts} from './autoReactService.js';
+import {setConfessionChannel} from './confessionService.js';
 import {art} from '../ui/munchArt.js';
 import {dailyQuestion} from './communityPrompts.js';
 import {chatLevelFromXp} from './activityLeaderboardService.js';
@@ -113,6 +115,18 @@ async function verify(i,id,tell){
    return tell('♡ Welcome in! Choose '+link(guild,'roles')+' and '+link(guild,'colors')+', then introduce yourself in '+link(guild,'intros')+'.');
  });
 }
+export async function sharedInvite(guild,botId){
+   const entry=find(guild,'verify');
+   return serial('shared-invite',async()=>{
+     const invites=await entry.fetchInvites(false);
+     const existing=invites.filter(x=>x.inviterId===botId&&x.maxAge===0&&x.maxUses===0&&!x.temporary&&!x.expiresTimestamp&&!x.targetType)
+       .sort((a,b)=>a.createdTimestamp-b.createdTimestamp||a.code.localeCompare(b.code)).first();
+     if(existing)return existing;
+     const created=await entry.createInvite({maxAge:0,maxUses:0,temporary:false,unique:false,reason:'Shared Munch invitation'});
+     if(created.maxAge!==0||created.maxUses!==0||created.temporary||created.expiresTimestamp)throw Error('Permanent invite unavailable');
+     return created;
+   });
+}
 export function qotdPost(roleId,question){
  return {content:'୨୧　<@&'+roleId+'>',embeds:[card('question of the day',question)],allowedMentions:{parse:[],roles:[roleId]}};
 }
@@ -157,28 +171,19 @@ export async function handleMunchInteraction(i){
  if(!admitted(i.member)){await tell('Please enter through '+link(guild,'verify')+' first ♡');return true}
  if(id==='munch:invite'){
    await i.deferReply({ephemeral:true});
-   const entry=find(guild,'verify');
-   const invite=await serial('shared-invite',async()=>{
-     const invites=await entry.fetchInvites(false);
-     const existing=invites.filter(x=>x.inviterId===i.client.user.id&&x.maxAge===0&&x.maxUses===0&&!x.temporary&&!x.expiresTimestamp&&!x.targetType)
-       .sort((a,b)=>a.createdTimestamp-b.createdTimestamp||a.code.localeCompare(b.code)).first();
-     if(existing)return existing;
-     const created=await entry.createInvite({maxAge:0,maxUses:0,temporary:false,unique:false,reason:'Shared Munch invitation'});
-     if(created.maxAge!==0||created.maxUses!==0||created.temporary||created.expiresTimestamp)throw Error('Permanent invite unavailable');
-     return created;
-   });
+   const invite=await sharedInvite(guild,i.client.user.id);
    await tell('Copy this little note ♡\n\n```\n꒰ᐢ. .ᐢ꒱  come hang out with me in Munch ♡\nWe can chat, watch movies or share a cozy call.\nAt the entrance, put @'+i.user.username+' as your inviter.\n'+invite.url+'\n```');
    return true;
  }
- if(id==='confession_submit'||id.startsWith('confession_reply_submit')||id==='munch:report'||id==='munch:post'){
+ if(id==='confession_submit'||(i.isModalSubmit?.()&&id.startsWith('confession_reply:'))||id==='munch:report'||id==='munch:post'){
    const key=i.user.id+':'+id.split(':')[0];
    if(cooldowns.get(key)>Date.now()){await tell('Give it a minute before posting again ♡');return true}
    cooldowns.set(key,Date.now()+60000);
  }
  if(!id.startsWith('munch:'))return false;
- if(id==='munch:intro')await i.showModal({custom_id:'munch:post',title:'୨୧　my little slambook',components:book.map(([key,label,placeholder],n)=>row({type:4,custom_id:key,label,placeholder,style:n?2:1,required:!n,max_length:n?300:64}))});
+ if(id==='munch:intro'||id==='munch:extras')await i.showModal({custom_id:'munch:post',title:'୨୧　visible to members',components:(id==='munch:intro'?book:[book[0],...extraBook]).map(([key,label,placeholder],n)=>row({type:4,custom_id:key,label,placeholder,style:n?2:1,required:!n,max_length:n?300:64}))});
  else if(id==='munch:post'){
-   const text=book.map(([key,label])=>{
+   const text=[...book,...extraBook].map(([key,label])=>{
      const value=i.fields.fields.get(key)?.value?.trim();
      return value?'♡　**'+label+'**\n'+escapeMarkdown(value):'';
    }).filter(Boolean).join('\n\n');
@@ -261,7 +266,7 @@ export async function munchActivity(message,xp){
 export const movingKeys=['intros','boost','confessions'];
 export function bottomPanel(k){
  const [title,description,controls]={
-  intros:['intro','♡　Fill in a little slambook. Only your nickname is required. Everything you share here is public to members.',[button('Get template','munch:template'),button('Introduce myself','munch:intro')]],
+  intros:['intro','♡　Fill in a little slambook. Only your nickname is required. Everything you share here is public to members.',[button('Get template','munch:template'),button('Introduce myself','munch:intro'),button('More about me','munch:extras')]],
   boost:['ribbon club','♡　Thank you for supporting Munch! Find your favorite shade in the colors channel.',[]],
   confessions:['mailbox','ᝰ　Your letter appears anonymously. Only the server owner can look up its sender by number. Please leave out private details.',[button('Write a letter','confession_submit_again')]]
  }[k];
@@ -273,13 +278,51 @@ export async function bump(channel,k,expected){
  const last=(await channel.messages.fetch({limit:1})).first();
  if(!last||last.id===current||last.id!==expected||Date.now()-last.createdTimestamp<10000)return;
  const old=current&&await channel.messages.fetch({message:current,force:true}).catch(e=>{if(e.code!==10008)throw e});
- if(old&&(old.author.id!==channel.client.user.id||old.pinned||old.reactions.cache.size))return;
+ if(old&&(old.author.id!==channel.client.user.id||old.pinned||old.reactions.cache.some(r=>r.count>(r.me?1:0))))return;
  const payload=bottomPanel(k);
  if(old&&old.embeds[0]?.description!==payload.embeds[0].description)return;
  if(channel.lastMessageId&&channel.lastMessageId!==expected)return;
  const fresh=await channel.send({...payload,files:[{name:'lace.png',attachment:art('','lace')}]});
  await save('bottom:'+k,fresh.id);
  if(old)await old.delete();
+}
+export async function setupBunnies(guild){
+ if(guild.id!==g)throw Error('Wrong server');
+ const anon=find(guild,'confessions');
+ if(!anon)throw Error('Missing mailbox');
+ await setConfessionChannel(g,anon.id);
+ const intro=find(guild,'intros');
+ const id=await load('bottom:intros');
+ if(id&&intro){
+   const panel=await intro.messages.fetch(id);
+   if(panel.author.id!==guild.client.user.id)throw Error('Unexpected intro author');
+   await panel.edit({components:bottomPanel('intros').components,allowedMentions:safe});
+ }
+ const pairs={rules:['letter','paw'],intros:['hello','hug'],boost:['ribbon','sparkle']};
+ const app=guild.client.application.emojis;
+ const existing=await app.fetch(),local=await guild.emojis.fetch();
+ for(const [key,icons] of Object.entries(pairs)){
+   const channel=find(guild,key);
+   if(!channel)throw Error('Missing '+key);
+   const selected=[];
+   for(const icon of icons){
+     const name='munch_'+icon,attachment=art(icon,'badge');
+     const emoji=existing.find(e=>e.name===name)||await app.create({attachment,name});
+     const shared=local.find(e=>e.name===name)||await guild.emojis.create({attachment,name}).catch(e=>{console.error('[Munch emoji]',name,e.code);return null});
+     selected.push((shared||emoji).toString());
+   }
+   const settings=await getAutoReacts(g,channel.id);
+   await saveAutoReacts(g,channel.id,[...new Set([...settings,...selected])]);
+   for(const state of key==='rules'?['post:rules']:['post:'+key,'bottom:'+key]){
+     const mid=await load(state);
+     if(!mid)continue;
+     const m=await channel.messages.fetch(mid);
+     if(m.author.id!==guild.client.user.id)continue;
+     for(const icon of selected)await m.react(icon);
+   }
+ }
+ await sharedInvite(guild,guild.client.user.id);
+ await save('bunnies:v1',true);
 }
 export async function startMunch(client,paused){
  const guild=client.guilds.cache.get(g);
@@ -340,5 +383,6 @@ export async function startMunch(client,paused){
    await save('day',day);
  }
  setInterval(()=>tick().catch(console.error),60000).unref();
+ if(!paused(g)&&!await load('bunnies:v1'))await setupBunnies(guild);
 }
 

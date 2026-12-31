@@ -74,11 +74,18 @@ export function alternatives(key,name){
  return colorGroup(key)?Object.keys(allShades):key==='hours'?list:key==='boundaries'?(i<3?list.slice(0,3):list.slice(3)):[];
 }
 export const book=[
- ['nick','Nickname and pronouns','What should we call you?'],
+ ['nick','Nickname','What should we call you?'],
+ ['identity','Gender, age and birthday','Optional · an age range and month/day are enough'],
+ ['home','Height and hometown','Optional · keep location general'],
+ ['work','Course / school or job / workplace','Optional · a field of study or type of work is enough'],
+ ['words','Languages spoken and motto in life','Optional · languages and a quote you live by']
+];
+export const extraBook=[
  ['about','My vibe and hobbies','Three words about me, hobbies, little talents'],
  ['faves','My favorites','Song, movie, game, comfort food, color'],
  ['day','My perfect day','Dream trip, ideal weekend, a tiny joy'],
  ['friends','Friendship page','Love language, pet peeves, DM preference']
 ];
-export const bookTemplate='୨୧　my little slambook ♡\n\n'+book.map(([,title,prompt])=>'♡　'+title+'\n'+prompt+' ·').join('\n\n')+'\n\n꒰ᐢ. .ᐢ꒱';
+export const bookTemplate='୨୧　my little slambook ♡\nShare only what you want members to see. Skip any private details.\n\n'+
+ ['Nickname','Gender','Age','Birthday','Height','Hometown','Course/School (students) or Job/Workplace (adults)','Languages Spoken','Motto in Life','Pronouns','Hobbies','Favorites','My perfect day','Friendship page'].map(title=>'♡　'+title+':').join('\n')+'\n\n꒰ᐢ. .ᐢ꒱';
 export const ticketMenu=row({type:3,custom_id:'ticket_category_select',placeholder:'୨୧　how can we help?',options:['Verification','Reports','DM spam','Appeal','Feedback','Other'].map(label=>({label,value:label.toLowerCase().replace(' ','_')}))});
