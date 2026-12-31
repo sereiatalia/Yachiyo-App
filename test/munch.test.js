@@ -69,15 +69,19 @@ test('only the QOTD role can ping and invites are private and include the invite
  assert.deepEqual(q.allowedMentions,{parse:[],roles:['123']});
  assert(q.content.includes('<@&123>'));
  let calls=0,reply;
- const entry={name:names.verify,type:0,createInvite:async opts=>{
-   calls++;assert.equal(opts.maxAge,604800);assert.equal(opts.temporary,false);
-   return {url:'https://discord.gg/test'};
+ const invites=new Collection([['old',{inviterId:'bot',maxAge:604800,maxUses:0}]]);
+ const entry={name:names.verify,type:0,fetchInvites:async()=>invites,createInvite:async opts=>{
+   calls++;assert.equal(opts.maxAge,0);assert.equal(opts.maxUses,0);assert.equal(opts.temporary,false);
+   const link={...opts,inviterId:'bot',url:'https://discord.gg/test'};invites.set('shared',link);return link;
  }};
- const i={customId:'munch:invite',guild:{channels:{cache:new Collection([['1',entry]])}},member,user:member.user,
+ const i={customId:'munch:invite',client:{user:{id:'bot'}},guild:{channels:{cache:new Collection([['1',entry]])}},member,user:member.user,
    reply:async x=>reply=x,deferReply:async x=>{assert(x.ephemeral);i.deferred=true},editReply:async x=>reply=x};
  await handleMunchInteraction(i);assert.equal(calls,0);
  i.member={...member,roles:{cache:new Set([memberId])}};
  await handleMunchInteraction(i);
  assert.equal(calls,1);assert(reply.content.includes('@bun')&&reply.content.includes('https://discord.gg/test'));
  assert.deepEqual(reply.allowedMentions.parse,[]);
+ await handleMunchInteraction({...i,user:{username:'mochi'}});
+ assert.equal(calls,1);assert(reply.content.includes('@mochi')&&reply.content.includes('https://discord.gg/test'));
+ assert(!reply.content.includes('@bun')&&!reply.content.includes('7 days'));
 });

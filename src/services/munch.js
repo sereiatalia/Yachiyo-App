@@ -158,8 +158,16 @@ export async function handleMunchInteraction(i){
  if(id==='munch:invite'){
    await i.deferReply({ephemeral:true});
    const entry=find(guild,'verify');
-   const invite=await entry.createInvite({maxAge:604800,maxUses:0,temporary:false,unique:false,reason:'Munch member invite'});
-   await tell('Copy this little note ♡ The link lasts up to 7 days.\n\n```\n꒰ᐢ. .ᐢ꒱  come hang out with me in Munch ♡\nWe can chat, watch movies or share a cozy call.\nAt the entrance, put @'+i.user.username+' as your inviter.\n'+invite.url+'\n```');
+   const invite=await serial('shared-invite',async()=>{
+     const invites=await entry.fetchInvites(false);
+     const existing=invites.filter(x=>x.inviterId===i.client.user.id&&x.maxAge===0&&x.maxUses===0&&!x.temporary&&!x.expiresTimestamp&&!x.targetType)
+       .sort((a,b)=>a.createdTimestamp-b.createdTimestamp||a.code.localeCompare(b.code)).first();
+     if(existing)return existing;
+     const created=await entry.createInvite({maxAge:0,maxUses:0,temporary:false,unique:false,reason:'Shared Munch invitation'});
+     if(created.maxAge!==0||created.maxUses!==0||created.temporary||created.expiresTimestamp)throw Error('Permanent invite unavailable');
+     return created;
+   });
+   await tell('Copy this little note ♡\n\n```\n꒰ᐢ. .ᐢ꒱  come hang out with me in Munch ♡\nWe can chat, watch movies or share a cozy call.\nAt the entrance, put @'+i.user.username+' as your inviter.\n'+invite.url+'\n```');
    return true;
  }
  if(id==='confession_submit'||id.startsWith('confession_reply_submit')||id==='munch:report'||id==='munch:post'){
