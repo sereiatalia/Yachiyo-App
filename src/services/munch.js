@@ -1,5 +1,6 @@
 import {Collection, PermissionFlagsBits as P, escapeMarkdown, AuditLogEvent} from 'discord.js';
-import {MUNCH_ID as g, memberId, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns, knownInviter, book, extraBook, bookTemplate, allShades, colorGroup} from '../ui/munch.js';
+import {MUNCH_ID as g, memberId, find, groups, levels, staff, admitted, roleFor, alternatives, card, row, button, safe, concerns, knownInviter, allShades, colorGroup} from '../ui/munch.js';
+import {handleBook} from './munchBook.js';
 import {query} from '../database/db.js';
 import {saveAutoReacts,getAutoReacts} from './autoReactService.js';
 import {setConfessionChannel} from './confessionService.js';
@@ -199,29 +200,20 @@ export async function handleMunchInteraction(i){
    await tell('Copy this little note ♡\n\n```\n꒰ᐢ. .ᐢ꒱  come hang out with me in Munch ♡\nWe can chat, watch movies or share a cozy call.\nAt the entrance, put @'+i.user.username+' as your inviter.\n'+invite.url+'\n```');
    return true;
  }
- if(i.commandName==='confession'||id.startsWith('confession_submit')||id.startsWith('confession_reply')){
+ if(i.commandName==='confession'||id.startsWith('confession_submit')){
    const until=cooldowns.get(i.user.id+':anon');
    if(until>Date.now()){
      await tell(until===Infinity?'Your letter is sending ♡':'Please wait '+Math.ceil((until-Date.now())/1000)+'s ♡ Check your private timer.');
      return true;
    }
  }
- if(id==='munch:report'||id==='munch:post'){
-   const key=i.user.id+':'+id.split(':')[0];
-   if(cooldowns.get(key)>Date.now()){await tell('Give it a minute before posting again ♡');return true}
-   cooldowns.set(key,Date.now()+60000);
- }
  if(!id.startsWith('munch:'))return false;
- if(id==='munch:intro'||id==='munch:extras')await i.showModal({custom_id:'munch:post',title:'୨୧　visible to members',components:(id==='munch:intro'?book:[book[0],...extraBook]).map(([key,label,placeholder],n)=>row({type:4,custom_id:key,label,placeholder,style:n?2:1,required:!n,max_length:n?300:64}))});
- else if(id==='munch:post'){
-   const text=[...book,...extraBook].map(([key,label])=>{
-     const value=i.fields.fields.get(key)?.value?.trim();
-     return value?'♡　**'+label+'**\n'+escapeMarkdown(value):'';
-   }).filter(Boolean).join('\n\n');
-   if(!text){await tell('Please include your nickname.');return true}
-   await send(find(guild,'intros'),card('a little about <@'+i.user.id+'>',text));await tell('Your introduction is up ♡');
- }else if(id==='munch:template')await tell(bookTemplate);
- else if(id.startsWith('munch:rank:')){
+ if(id==='munch:intro'||id.startsWith('munch:book:')){
+   await handleBook(i,{load,save,serial,nextPage:async()=>
+     (await query("INSERT INTO munch_state VALUES ('book:number','1') ON CONFLICT(key) DO UPDATE SET value=to_jsonb((munch_state.value::int)+1) RETURNING value")).rows[0].value});
+   return true;
+ }
+ if(id.startsWith('munch:rank:')){
    await i.deferReply({ephemeral:true});
    const type=id.split(':')[2];
    if(type.startsWith('week')){
@@ -297,7 +289,7 @@ export async function munchActivity(message,xp){
 export const movingKeys=['intros','boost','confessions'];
 export function bottomPanel(k){
  const [title,description,controls]={
-  intros:['intro','♡　Fill in a little slambook. Only your nickname is required. Everything you share here is public to members.',[button('Get template','munch:template'),button('Introduce myself','munch:intro'),button('More about me','munch:extras')]],
+  intros:['intro','૮꒰ ˶• ༝ •˶꒱ა　let us get to know you!\n\nOnly your nickname is required. Preview your page before sharing it with members. Tap again to edit. Drafts last 15 minutes.',[button('Introduce myself','munch:intro')]],
   boost:['ribbon club','♡　Thank you for supporting Munch! Find your favorite shade in the colors channel.',[]],
   confessions:['mailbox','ᝰ　Your letter appears anonymously. Only the server owner can look up its sender by number. Please leave out private details.',[button('Write a letter','confession_submit_again')]]
  }[k];
@@ -322,13 +314,22 @@ export async function setupBunnies(guild){
  const anon=find(guild,'confessions');
  if(!anon)throw Error('Missing mailbox');
  await setConfessionChannel(g,anon.id);
+ await refreshIntro(guild);
+ await setupIcons(guild);
+}
+async function refreshIntro(guild){
  const intro=find(guild,'intros');
  const id=await load('bottom:intros');
  if(id&&intro){
    const panel=await intro.messages.fetch(id);
    if(panel.author.id!==guild.client.user.id)throw Error('Unexpected intro author');
-   await panel.edit({components:bottomPanel('intros').components,allowedMentions:safe});
+   const payload=bottomPanel('intros');
+   if(!panel.attachments.some(a=>a.name==='lace.png'))payload.files=[{name:'lace.png',attachment:art('','lace')}];
+   await panel.edit(payload);
+   await save('book:v2',true);
  }
+}
+async function setupIcons(guild){
  const pairs={rules:['letter','paw'],intros:['hello','hug'],boost:['ribbon','sparkle']};
  const app=guild.client.application.emojis;
  const existing=await app.fetch(),local=await guild.emojis.fetch();
@@ -415,5 +416,6 @@ export async function startMunch(client,paused){
  }
  setInterval(()=>tick().catch(console.error),60000).unref();
  if(!paused(g)&&!await load('bunnies:v1'))await setupBunnies(guild);
+ else if(!paused(g)&&!await load('book:v2'))await refreshIntro(guild);
 }
 

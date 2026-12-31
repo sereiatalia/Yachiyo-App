@@ -87,28 +87,20 @@ test('only the QOTD role can ping and invites are private and include the invite
 });
 
 test('Munch intro fields are optional except nickname and bunny icons are distinct',async()=>{
- const {book,bookTemplate}=await import('../src/ui/munch.js');
- const {handleMunchInteraction}=await import('../src/services/munch.js');
- for(const field of ['Nickname','Gender','Age','Birthday','Height','Hometown','Course/School','Job/Workplace','Languages Spoken','Motto in Life'])assert(bookTemplate.includes(field));
- assert.equal(book.length,5);
- const m={...member,roles:{cache:new Set([memberId])}};
- for(const customId of ['munch:intro','munch:extras']){
-   let form;
-   await handleMunchInteraction({customId,member:m,guild:m.guild,showModal:f=>form=f});
-   assert.deepEqual(form.components.map(r=>r.components[0].required),[true,false,false,false,false]);
- }
+ const {bottomPanel}=await import('../src/services/munch.js');
+ assert.deepEqual(bottomPanel('intros').components[0].components.map(b=>b.label),['Introduce myself']);
  const pics=['letter','paw','hello','hug','ribbon','sparkle'].map(k=>art(k,'badge'));
  assert.equal(new Set(pics.map(x=>x.toString('base64'))).size,6);
  for(const x of pics)assert(x.length<256*1024&&x.readUInt32BE(16)===128);
 });
 
-test('private letter timer is shared across replies but independent per member',async t=>{
+test('private letter timer excludes replies and reports but independent per member',async t=>{
  const {reserveLetter,releaseLetter,letterSent,handleMunchInteraction}=await import('../src/services/munch.js');
  t.mock.timers.enable({apis:['Date','setTimeout'],now:123456});
  const edits=[];
  let blocked;
  const i={user:{id:'timer'},member:{...member,roles:{cache:new Set([memberId])}},guild:member.guild,
-   customId:'confession_reply:3:thread',editReply:x=>edits.push(x.content),reply:x=>blocked=x};
+   customId:'confession_submit',editReply:x=>edits.push(x.content),reply:x=>blocked=x};
  assert(reserveLetter(i));
  assert(!reserveLetter(i));
  releaseLetter(i);
@@ -116,6 +108,14 @@ test('private letter timer is shared across replies but independent per member',
  await letterSent(i,'Sent');
  releaseLetter(i);
  assert.match(edits[0],/10s/);
+ for(const customId of ['confession_reply:3:thread','confession_reply_option:3:private','confession_reply:3:private']){
+   assert.equal(await handleMunchInteraction({...i,customId}),false);
+ }
+ let reports=0;
+ const channel={name:names.reports,permissionsFor:()=>({has:()=>false}),send:()=>reports++};
+ const guild={roles:{},channels:{cache:new Collection([['rep',channel]])}};
+ for(let j=0;j<2;j++)await handleMunchInteraction({...i,customId:'munch:report',message:{url:'test'},guild});
+ assert.equal(reports,2);
  assert.equal(await handleMunchInteraction({...i,user:{id:'another'}}),false);
  for(let n=1;n<=10;n++){
    t.mock.timers.tick(1000);
@@ -129,4 +129,48 @@ test('private letter timer is shared across replies but independent per member',
  }
  assert.match(edits.at(-1),/can send again/);
  assert.equal(await handleMunchInteraction(i),false);
+});
+
+test('three private intro pages preview, publish once, edit in place and reject stale controls',async()=>{
+ const {handleBook}=await import('../src/services/munchBook.js');
+ let state,form,output,post,count=0,edits=0,seq=0;
+ const msg={id:'msg',author:{id:'bot'},react:async()=>{},edit:async x=>{edits++;post=x;return msg}};
+ const channel={name:names.intros,send:async x=>{post=x;count++;return msg},messages:{fetch:async()=>msg}};
+ const guild={channels:{cache:new Collection([['c',channel]])},emojis:{cache:new Collection()}};
+ const store={load:async()=>state,save:async(k,v)=>state=v,serial:(k,f)=>f(),nextPage:async()=>1};
+ const run=(customId,values={})=>handleBook({id:String(++seq),customId,guild,user:{...member.user,id:'42'},
+   client:{user:{id:'bot'}},showModal:x=>form=x,fields:{getTextInputValue:k=>values[k]||''},
+   reply:x=>{assert(x.ephemeral);output=x},deferReply:async x=>assert(x.ephemeral),editReply:x=>output=x},store);
+ const btn=name=>output.components[0].components.find(b=>b.label===name).custom_id;
+ await run('munch:intro');
+ for(let p=0;p<3;p++){
+   assert.equal(form.components.length,5);
+   assert.equal(form.components.filter(r=>r.components[0].required).length,p===0?1:0);
+   assert(!/motto|friendship corner/i.test(JSON.stringify(form)));
+   await run(form.custom_id,{'0_0':'Bun','0_2':'\nMay 6','1_1':'Art','2_0':'Pink\nCake\nMilk'});
+   if(p<2)await run(btn('Next'));
+ }
+ await run(btn('Preview'));
+ assert.equal(count,0);
+ const text=output.embeds[0].description;
+ for(const v of ['Bun','Birthday ・ May 6','Hobbies ・ Art','Drink ・ Milk'])assert(text.includes(v));
+ assert(!text.includes('Age ・'));
+ const stale=btn('Submit');
+ await run(btn('Back'));
+ await run(form.custom_id,{'2_4':'Bunnies'});
+ const preview=btn('Preview');
+ await run(stale);
+ assert.equal(count,0);
+ await run(preview);
+ await run(btn('Submit'));
+ assert.equal(count,1);
+ assert.match(post.embeds[0].footer.text,/001/);
+ await run('munch:intro');
+ assert.equal(form.components[0].components[0].value,'Bun');
+ await run(form.custom_id,{'0_0':'Mochi'});
+ await run(btn('Preview'));
+ await run(btn('Submit'));
+ assert.equal(count,1);assert.equal(edits,1);
+ assert.match(post.embeds[0].title,/Mochi/);
+ assert.match(post.embeds[0].description,/Bunnies/);
 });

@@ -1771,8 +1771,6 @@ client.on('interactionCreate', async interaction => {
     }
   }
   if (interaction.isModalSubmit() && interaction.customId.startsWith('confession_reply:')) {
-    const munch=interaction.guildId===MUNCH_ID;
-    if(munch&&!reserveLetter(interaction))return interaction.reply({content:'Please wait for your letter ♡',ephemeral:true});
     try {
       await interaction.deferReply({ephemeral:true});
       const parts=interaction.customId.split(':');
@@ -1805,12 +1803,10 @@ client.on('interactionCreate', async interaction => {
       }
       if(interaction.guildId!==MUNCH_ID)await sendAuditLog(client,interaction.guild,{eventType:'confession.reply',actorId:interaction.user.id,targetId:confession.channel_id,data:{senderName:interaction.member?.displayName || interaction.member?.nick || interaction.user.globalName || interaction.user.username,channelName:interaction.guild.channels.cache.get(confession.channel_id)?.name ?? 'confessions',summary:'An anonymous '+mode+' reply was sent for confession #'+confession.confession_number+'.',confession:content,confessionId:confession.confession_number,serverName}});
       const receipt='✅ Your anonymous reply was sent.';
-      return munch?letterSent(interaction,receipt):interaction.editReply({content:receipt});
+      return interaction.editReply({content:receipt});
     } catch(error) {
       console.error('[CONFESSION_REPLY]',error.code||error.name);
       return interaction.editReply({content:'Yachiyo could not send that reply.'});
-    } finally {
-      if(munch)releaseLetter(interaction);
     }
   }
   if (interaction.isButton() && interaction.customId === 'confession_submit_again') {
