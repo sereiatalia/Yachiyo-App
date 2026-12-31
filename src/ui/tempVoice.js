@@ -34,7 +34,14 @@ export function tempVoiceInfo() {
     'Use the buttons in your room chat, or `/my-voice` to reopen the controls.'
   ].join('\n\n'));
 }
-export function tempVoicePanel(channelId) {
+export function tempVoicePanel(channelId,channel,owner) {
+  if(channel?.guild?.id==='1586355701154971710'){
+    const member=channel.permissionOverwrites.cache.get('1588090630783901859');
+    const locked=channel.permissionOverwrites.cache.get(channel.guild.id)?.deny.has('Connect');
+    return {embeds:[new EmbedBuilder().setColor(0xffafcc).setTitle('୨୧　your little room').setDescription(
+      '𐙚　owner　﹒　<@'+owner+'>\nᙏ̤̫　members　﹒　'+channel.members.size+' / '+(channel.userLimit||'∞')+'\nᝰ　privacy　﹒　'+(locked?'locked':'open')+'\n♡　visibility　﹒　'+(member?.deny.has('ViewChannel')?'hidden':'visible')+'\n\nOnly the owner can edit this room. It closes 10 seconds after everyone leaves. Tap INFO for help.'
+    )],components:[tempVoiceControls()]};
+  }
   return {
     embeds: [new EmbedBuilder().setColor(0xf3a6c7).setTitle('Your voice room').setDescription(
       `<#${channelId}>\n\nChoose a button below to manage your room.\nOnly the room owner can change settings.\n\nClick **INFO** for help. This room is deleted **10 seconds after everyone leaves**.`
@@ -52,7 +59,7 @@ export async function refreshTempVoiceWelcome(channel) {
     const welcome = messages.find(message => message.author.id === channel.client.user.id &&
       (message.embeds.some(embed => ['୨୧ Your temporary VC is ready', 'Your voice room'].includes(embed.title)) ||
        message.components?.some(row => row.components?.some(button => button.customId === 'temp_vc_rename'))));
-    if (welcome) return welcome.edit({...tempVoicePanel(channel.id), allowedMentions:{parse:[]}});
+    if (welcome) return welcome.edit({...tempVoicePanel(channel.id,channel,welcome.mentions?.users?.first()?.id || welcome.content?.match(/\d{17,20}/)?.[0]), allowedMentions:{parse:[]}});
     if (messages.size < 100) return;
     const oldest = messages.last().id;
     if (!oldest || oldest === before) throw new Error('Voice panel history did not advance');

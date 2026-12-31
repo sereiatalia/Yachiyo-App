@@ -1,60 +1,57 @@
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder } from 'discord.js';
-
-export const MUNCH_ID = '1586355701154971710';
-export const MUNCH_ART = 'https://i.pinimg.com/736x/60/16/90/60169089b8126a92d82aa354e96a3fb5.jpg';
-export const munchRoleGroups = {
-  interests: ['Gaming', 'Movie Nights', 'Study Sessions'],
-  notifications: ['Server Updates', 'Hangout Pings'],
-  pronouns: ['she / her', 'he / him', 'they / them', 'any pronouns'],
-  colors: ['Strawberry Milk', 'Rosewater', 'Marshmallow', 'Cocoa Cream'],
+import {PermissionFlagsBits as P, UserFlags, GuildMemberFlags as F, escapeMarkdown} from 'discord.js';
+export const MUNCH_ID='1586355701154971710', memberId='1588090630783901859';
+export const MUNCH_ART='https://i.pinimg.com/736x/60/16/90/60169089b8126a92d82aa354e96a3fb5.jpg';
+export const names={
+ home:'୨୧　　ᙏ̤̫　　♡',you:'౨ৎ　　⁰¹　　♡',together:'୨୧　　⁰²　　♡',play:'౨ৎ　　⁰³　　♡',rooms:'୨୧　　⁰⁴　　♡',helpdesk:'౨ৎ　　⁰⁵　　♡',staff:'୨୧　　⁰⁶　　♡',
+ welcome:'hello・𝜗𝜚',rules:'୨୧・rules',verify:'enter・♡',announcements:'mail・✉️',info:'𐙚・info',
+ roles:'roles・𝜗𝜚',colors:'୨୧・colors',intros:'intro・ᝰ',boost:'boost・🎀',
+ chat:'chat・❞',media:'𐙚・media',littlemoments:'dump・♡',diary:'ᝰ・diary',mood:'mood・☁️',confessions:'anon・୨୧',
+ hangouts:'games・☆',lookingtoplay:'୨୧・invites',polls:'polls・⸝⸝',bots:'𐙚・bots',qotd:'qotd・🍓',ranks:'ranks・✧',
+ lounge:'lounge・ᙏ̤̫',sleepy:'sleepy・ᶻz',games:'games・☆',study:'study・ᝰ',createroom:'୨୧・create',afk:'afk・☾',
+ help:'help・♡',suggestions:'𐙚・ideas',tickets:'tickets・><',staffchat:'staff・❞',reports:'reports・ᝰ',modlogs:'mod・logs',botlogs:'bot・logs',anonlogs:'anon・logs',joinlogs:'join・logs',alerts:'alerts・!',staffvc:'staff・♡'
 };
-
-export function munchWelcome(member) {
-  const channels = { rules: '1588090641244622939', roles: '1588090643488710678', chat: '1586355702883155993' };
-  return {
-    content: `<@${member.id}>`, allowedMentions: { users: [member.id], parse: [] },
-    embeds: [new EmbedBuilder().setColor(0xe8a6bf).setTitle('welcome home to Munch ♡')
-      .setDescription('A little place for good company, late-night chats, and making memories.\n\nRead our rules, choose your roles, and come say hello. We are happy you are here!')
-      .setThumbnail(member.user.displayAvatarURL()).setImage(MUNCH_ART)],
-    components: [new ActionRowBuilder().addComponents(...Object.entries(channels).map(([key, id]) =>
-      new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel({rules:'Read rules',roles:'Choose roles',chat:'Say hello'}[key])
-        .setURL(`https://discord.com/channels/${MUNCH_ID}/${id}`)))],
-  };
+export const levels={1:'baby bun',5:'sleepy bun',10:'sugar bun',20:'fluffy bun',30:'berry bun',50:'angel bun',75:'royal bun',100:'moon bunny'};
+export const shades={'Strawberry Milk':'ff9fbe','Cotton Candy':'ffc4da','Pink Lemonade':'ffb1ca','Cherry Cream':'e9799f',Rosewater:'d98ca4','Bunny Blush':'f5a6b8','Whipped Cream':'fff1f5',Marshmallow:'e9dde5','Lavender Milk':'d8bfe9','Blueberry Cream':'bec9f3','Peach Milk':'ffc5b9','Cocoa Cream':'bb9297','Dusty Ribbon':'b888a0',Moonlight:'aaa3c2'};
+export const groups={
+ pings:['Server Updates','Events','Chat Revive','Game Pings','Hangout Pings','QOTD'],
+ pronouns:['she / her','he / him','they / them','any pronouns','ask me'],
+ boundaries:['DMs open','Ask before DM','DMs closed','Friend requests okay','No friend requests'],
+ interests:['Gaming','Movie Nights','Anime','Music','Kpop','Art','Study Sessions','Late Night Talks'],
+ hours:['Early Bird','Night Owl','Always Sleepy','Random Hours'],
+ colors:Object.keys(shades)
+};
+export const pink=0xffafcc;
+export const find=(guild,k)=>guild.channels.cache.find(x=>x.name===names[k] && (k==='games'?x.type===2:x.type!==2||!['hangouts'].includes(k)));
+export const row=(...components)=>({type:1,components});
+export const button=(label,id,style=2)=>({type:2,custom_id:id,label,style});
+export const card=(title,description)=>({color:pink,description:'> **୨୧　﹒　'+title+'　. ᐟ**\n\n'+description});
+export const safe={parse:[]};
+export function munchWelcome(m,bye=false){
+ const n=escapeMarkdown(m.displayName||m.user.username),dest=k=>find(m.guild,k)?.toString()||names[k];
+ const body=bye?'ᙏ̤̫　┊　gbye　！　︵︵\n\n𐙚　﹒　munch lost a little bun . . .\n\n　　　come back soon ！\n\n˚　︶︶　♡　˚':
+ 'ʚ 🎀 ɞ　__***welcome to ᙏ̤̫unch !!***__\n\n・start here, little bun ！\n𐙚　﹒　'+dest('rules')+'\nᝰ　﹒　'+dest('verify')+'\n୨୧　﹒　'+dest('tickets')+'\n\n˚₊‧　***thanks for joining <3***　‧₊˚';
+ return {content:'♡　﹒　'+(bye?n:'<@'+m.id+'>')+'　　𐙚　　'+(bye?'gbye':'welc')+' ！',allowedMentions:{parse:[],users:bye?[]:[m.id]},
+ embeds:[{color:pink,author:{name:m.displayName||m.user.username,icon_url:m.user.displayAvatarURL()},description:body,thumbnail:{url:MUNCH_ART},footer:{text:m.guild.memberCount+' members　♡'},timestamp:new Date().toISOString()}]};
 }
-
-// Serialize a member's updates so quick repeated selections cannot overwrite each other.
-const pending = new Map();
-export async function handleMunchInteraction(interaction) {
-  if (interaction.guildId !== MUNCH_ID || !interaction.customId?.startsWith('munch:')) return false;
-  const key = interaction.guildId + ':' + interaction.user.id;
-  await interaction.deferReply({ ephemeral: true });
-  const previous = pending.get(key) ?? Promise.resolve();
-  const action = previous.catch(() => {}).then(async () => {
-    const roles = await interaction.guild.roles.fetch();
-    const member = await interaction.guild.members.fetch(interaction.user.id);
-    if (interaction.isButton() && interaction.customId === 'munch:agree') {
-      const role = roles.find(r => r.id === '1588090630783901859' && r.name === 'little buns');
-      if (!role?.editable || role.permissions.bitfield !== 0n) throw new Error('The member role needs to be below Yachiyo.');
-      await member.roles.add(role, 'Accepted Munch rules');
-      return interaction.editReply('♡ Welcome in! You can now choose your roles and join the conversation.');
-    }
-    const group = interaction.customId.split(':')[1];
-    const names = munchRoleGroups[group];
-    if (!interaction.isStringSelectMenu() || !names || interaction.values.some(v => !names.includes(v)) || (group === 'colors' && interaction.values.length > 1)) {
-      return interaction.editReply('That selection is unavailable. Please use the current role panel.');
-    }
-    const managed = roles.filter(r => names.includes(r.name));
-    if (!names.every(name => managed.some(r => r.name === name)) || managed.size !== names.length || managed.some(r => !r.editable || r.permissions.bitfield !== 0n)) throw new Error('A self-selection role needs staff attention.');
-    const add = managed.filter(r => interaction.values.includes(r.name) && !member.roles.cache.has(r.id));
-    const remove = managed.filter(r => !interaction.values.includes(r.name) && member.roles.cache.has(r.id));
-    for (const id of remove.keys()) await member.roles.remove(id, 'Updated Munch preferences');
-    for (const id of add.keys()) await member.roles.add(id, 'Updated Munch preferences');
-    return interaction.editReply('♡ Your choices are saved. You can change them here anytime.');
-  }).catch(async error => {
-    console.error('[MUNCH_ROLES]', error.message);
-    await interaction.editReply('Your selection could not be completed. Please try again or ask staff to check Yachiyo’s role permissions.');
-  });
-  pending.set(key, action);
-  try { await action; } finally { if (pending.get(key) === action) pending.delete(key); }
-  return true;
+export function concerns(m,raid=false){
+ const reasons=[];
+ if(m.user.bot||m.pending||m.communicationDisabledUntilTimestamp>Date.now())reasons.push('membership pending or restricted');
+ if(Date.now()-m.user.createdTimestamp<7*86400000)reasons.push('account under seven days old');
+ if(m.user.flags?.has(UserFlags.Spammer))reasons.push('Discord spam flag');
+ if(m.flags?.any(F.AutomodQuarantinedUsernameOrGuildNickname|F.AutomodQuarantinedBio|F.AutoModQuarantinedGuildTag))reasons.push('Discord profile quarantine');
+ if(raid)reasons.push('several recent joins');
+ return reasons;
 }
+export const staff=m=>m.permissions.has(P.ModerateMembers)||m.permissions.has(P.ManageGuild);
+export const admitted=m=>m.roles.cache.has(memberId)||staff(m);
+export function roleFor(g,name){
+ const rs=g.roles.cache.filter(r=>r.name===name);
+ const r=rs.first();
+ if(rs.size!==1||!r.editable||r.permissions.bitfield!==0n)throw Error('Check cosmetic role '+name);
+ return r;
+}
+export function alternatives(key,name){
+ const list=groups[key],i=list.indexOf(name);
+ return key==='colors'||key==='hours'?list:key==='boundaries'?(i<3?list.slice(0,3):list.slice(3)):[];
+}
+export const ticketMenu=row({type:3,custom_id:'ticket_category_select',placeholder:'୨୧　how can we help?',options:['Verification','Reports','DM spam','Appeal','Feedback','Other'].map(label=>({label,value:label.toLowerCase().replace(' ','_')}))});

@@ -1,5 +1,6 @@
 import { startLauncher } from './ui/party.js';
-import { MUNCH_ID, handleMunchInteraction } from './ui/munch.js';
+import { MUNCH_ID, memberId, admitted, find as munchChannel, munchWelcome, row as munchRow, button as munchButton } from './ui/munch.js';
+import { startMunch, handleMunchInteraction, reactMunch, munchActivity } from './services/munch.js';
 import { memberWelcome } from './ui/memberWelcome.js';
 import { tempVoiceControls, tempVoicePrivacyControls, tempVoicePanel, tempVoiceInfo, privacyDescription, refreshTempVoiceWelcome } from './ui/tempVoice.js';
 import { manageGiveaway } from './services/giveawayLifecycle.js';
@@ -501,7 +502,7 @@ async function createTempVoiceForMember(guild, member, settings) {
   if (!trigger?.isVoiceBased()) throw new Error('Join to Create voice channel is unavailable.');
   const parent = settings.category_id ? await guild.channels.fetch(settings.category_id).catch(() => null) : trigger.parent;
   const savedName = await getTempVoicePreference(guild.id,member.id).catch(()=>null);
-  const name = (savedName || `${member.displayName}'s VC`).replace(/[\\/:*?"<>|]/g, '').slice(0, 90) || 'Temporary VC';
+  const name = (savedName || (guild.id===MUNCH_ID?'ᙏ̤̫・'+member.displayName:`${member.displayName}'s VC`)).replace(/[\\/:*?"<>|]/g, '').slice(0, 90) || 'Temporary VC';
   const channel = await guild.channels.create({name,type:ChannelType.GuildVoice,parent:parent?.type===ChannelType.GuildCategory ? parent.id : undefined,reason:'Temporary VC created by '+member.user.tag});
   if (!settings.category_id) await channel.setPosition((trigger.rawPosition ?? trigger.position ?? 0) + 1).catch(console.error);
   await createTempVoiceChannel(guild.id,channel.id,member.id);
@@ -509,7 +510,7 @@ async function createTempVoiceForMember(guild, member, settings) {
     await channel.send({
       content:'<@'+member.id+'>',
       allowedMentions:{users:[member.id]},
-      ...tempVoicePanel(channel.id)
+      ...tempVoicePanel(channel.id,channel,member.id)
     }).catch(error => console.error('[TEMP_VC_WELCOME]', error));
   }
   await member.voice.setChannel(channel, 'Moving member into their temporary VC');
@@ -651,6 +652,7 @@ const activityRewardTimer = setInterval(() => {
 activityRewardTimer.unref?.();
 
 client.once('ready', async () => {
+  startMunch(client,isGuildPaused).catch(console.error);
   startLauncher(client, id => !isGuildPaused(id) && isFeatureEnabled(id,'pza'));
   startPartyExpiry(client);
   (async () => {
@@ -753,12 +755,14 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
     if (!record) continue;
     const channel = await newState.guild.channels.fetch(channelId).catch(() => null);
     if (!channel?.isVoiceBased()) { await deleteTempVoiceChannel(channelId).catch(console.error); continue; }
+    if(newState.guild.id===MUNCH_ID&&channel.members.size)refreshTempVoiceWelcome(channel).catch(console.error);
     if (channel.members.size) clearTimeout(tempVoiceDeleteTimers.get(channelId));
     else scheduleTempVoiceDeletion(channel);
   }
   if (!newState.member?.user.bot && newState.channelId) {
     const settings = await getTempVoiceSettings(newState.guild.id).catch(() => null);
     if (settings?.panel_channel_id === newState.channelId) {
+      if(newState.guild.id===MUNCH_ID&&!admitted(newState.member))return;
       try {
         const existing = await getTempVoiceForOwner(newState.guild.id, newState.id);
         const existingChannel = existing ? await newState.guild.channels.fetch(existing.channel_id).catch(() => null) : null;
@@ -838,7 +842,7 @@ client.on('tempVoiceControlsRequest', async interaction => {
   const channel = await findOwnedTempVoice(interaction);
   if (!channel) return interaction.reply({content:'You do not have an active temporary voice channel. Create one from the panel first.',ephemeral:true});
   refreshTempVoiceWelcome(channel).catch(error => console.error('[TEMP_VC_PANEL]',error));
-  return interaction.reply({...tempVoicePanel(channel.id),ephemeral:true});
+  return interaction.reply({...tempVoicePanel(channel.id,channel,interaction.user.id),ephemeral:true});
 });
 async function createServerInfoEmbed(guild, info) {
   const owner=await guild.fetchOwner().catch(()=>null);
@@ -979,6 +983,7 @@ client.on('serverInfoPanelRefresh', (guildId, options = {}) => withPanelLock('se
 async function refreshTicketPanel(guildId) { return withPanelLock('ticket:'+guildId, async () => {
   const settings=await getTicketSettings(guildId); if(!settings) throw new Error('Ticket setup was not found.');
   const channel=await client.channels.fetch(settings.channel_id).catch(()=>null); if(!channel?.isTextBased()) throw new Error('Yachiyo cannot access the selected ticket channel.');
+  if(guildId===MUNCH_ID&&settings.panel_message_id)return;
   const menu=new StringSelectMenuBuilder().setCustomId('ticket_category_select').setPlaceholder('୨୧ Choose a ticket category').addOptions({label:'Reports',value:'reports',description:'Report a concern to staff'},{label:'Suggestions',value:'suggestions',description:'Share an idea for the server'},{label:'Feedback',value:'feedback',description:'Send feedback to staff'});
   const panel=await editOrCreatePanel(channel, settings.panel_message_id, {embeds:[new EmbedBuilder().setColor(0xd9b8e8).setTitle('₊˚⊹ᰔ  Contact Yachiyo’s staff').setDescription('Choose a category below to privately share a report, suggestion, or feedback. A temporary private channel will be created for you.')],components:[new ActionRowBuilder().addComponents(menu)]});
   await setTicketPanel(guildId,panel.id);
@@ -1119,6 +1124,7 @@ client.on('messageReactionAdd', async (reaction, user) => {
   catch (error) { console.error('[REACTION_PARTIAL_FETCH]', error); return; }
   if (!reaction.message.guild) return;
   if (isGuildPaused(reaction.message.guild.id)) return;
+  if (reaction.message.guild.id===MUNCH_ID && await reactMunch(reaction,user,true).catch(e=>{console.error(e);return true})) return;
   const giveawayId = client.pendingGiveawayEmoji?.get(reaction.message.id);
   if (giveawayId) {
     const giveaway = await getGiveaway(giveawayId).catch(() => null);
@@ -1169,11 +1175,13 @@ client.on('messageReactionAdd', async (reaction, user) => {
   } catch (error) { console.error('[GIVEAWAY_ENTRY]', giveaway.id, user.id, error); }
 });
 client.on('messageReactionRemove', async (reaction, user) => {
+  // Hydrate partials before handling role removals.
   if (user.bot) return;
   try { reaction = await hydrateReactionEvent(reaction); }
   catch (error) { console.error('[REACTION_PARTIAL_FETCH]', error); return; }
   if (!reaction.message.guild) return;
   if (isGuildPaused(reaction.message.guild.id)) return;
+  if (reaction.message.guild.id===MUNCH_ID && await reactMunch(reaction,user,false).catch(e=>{console.error(e);return true})) return;
   const giveaway = await getGiveawayByMessage(reaction.message.id);
   if (giveaway?.emoji === reaction.emoji.toString()) {
     await removeGiveawayEntry(giveaway.id, user.id).catch(error => console.error('[GIVEAWAY_ENTRY_REMOVE]', giveaway.id, user.id, error));
@@ -1216,6 +1224,7 @@ client.on('guildMemberAdd', m => {
 });
 client.on('guildMemberRemove', m => {
   if (isGuildPaused(m.guild.id)) return;
+  if (m.guild.id===MUNCH_ID&&!m.user.bot&&isFeatureEnabled(MUNCH_ID,'welcome')) munchChannel(m.guild,'welcome')?.send(munchWelcome(m,true)).catch(console.error);
   sendAuditLog(client,m.guild,{eventType:'member.leave',targetId:m.id,data:{displayName:m.displayName || m.user.globalName || m.user.username,username:m.user.username,leftAt:new Date().toISOString(),summary:m.user.tag+' left the server.'}}).catch(console.error);
   client.emit('serverInfoPanelRefresh',m.guild.id);
 });
@@ -1346,7 +1355,14 @@ client.on('interactionCreate', async interaction => {
     if (interaction.commandName?.startsWith('pza') || interaction.customId?.startsWith('pza')) {
       return interaction.reply({content:'This feature is unavailable in Munch.', ephemeral:true});
     }
-    if (await handleMunchInteraction(interaction)) return;
+    try { if (await handleMunchInteraction(interaction)) return; }
+    catch (error) {
+      console.error('[MUNCH]',error.message);
+      const content='Please retry or use the tickets channel for private help ♡';
+      if(interaction.deferred)return interaction.editReply({content}).catch(console.error);
+      if(!interaction.replied)return interaction.reply({content,ephemeral:true}).catch(console.error);
+      return;
+    }
   }
   if(await handleServerTools(interaction)) return;
   if (await handlePza(interaction)) return;
@@ -1401,6 +1417,7 @@ client.on('interactionCreate', async interaction => {
     try {
       if (action === 'temp_vc_unlimit') {
         await channel.setUserLimit(0,'Temporary VC owner removed the user limit');
+      if(interaction.guildId===MUNCH_ID)refreshTempVoiceWelcome(channel).catch(console.error);
         const updated = await interaction.guild.channels.fetch(channel.id);
         if (updated.userLimit !== 0) throw new Error(`Expected unlimited room, received limit ${updated.userLimit}`);
         return interaction.reply({content:'✅ Your room is now unlimited.',ephemeral:true});
@@ -1414,12 +1431,14 @@ client.on('interactionCreate', async interaction => {
         }
       }
       if (hide || show) {
-        await channel.permissionOverwrites.edit(interaction.guild.id,{ViewChannel:hide?false:null});
+        if(interaction.guildId===MUNCH_ID)await channel.permissionOverwrites.edit(memberId,{ViewChannel:!hide});
+        else await channel.permissionOverwrites.edit(interaction.guild.id,{ViewChannel:hide?false:null});
         for (const guestId of await listTempVoiceGuests(interaction.guildId,channel.id)) {
           await channel.permissionOverwrites.edit(guestId,{ViewChannel:true});
         }
       }
       if (lock || unlock || hide || show) await channel.permissionOverwrites.edit(interaction.user.id,{ViewChannel:true,Connect:true});
+      if(interaction.guildId===MUNCH_ID)refreshTempVoiceWelcome(channel).catch(console.error);
       const text = lock?'locked':unlock?'unlocked':hide?'hidden':'visible';
       return interaction.reply({content:`✅ Your voice room is now **${text}**.`,ephemeral:true});
     } catch (error) {
@@ -1464,6 +1483,7 @@ client.on('interactionCreate', async interaction => {
       const limit=Number(interaction.fields.getTextInputValue('limit').trim());
       if(!Number.isInteger(limit)||limit<0||limit>99) return interaction.reply({content:'Enter a whole number from **0 to 99**. Use **0** for unlimited.',ephemeral:true});
       await channel.setUserLimit(limit,'Temporary VC owner updated the user limit');
+      if(interaction.guildId===MUNCH_ID)refreshTempVoiceWelcome(channel).catch(console.error);
       const updated = await interaction.guild.channels.fetch(channel.id);
       if (updated.userLimit !== limit) throw new Error(`Expected room limit ${limit}, received ${updated.userLimit}`);
       return interaction.reply({content:limit?`✅ Discord confirmed a **${updated.userLimit}-member limit** for your room. This blocks new joins, but does not remove anyone already inside. Members with **Move Members** or **Administrator** permission may bypass the limit.`:'✅ Discord confirmed your room is now unlimited.',ephemeral:true});
@@ -1588,6 +1608,7 @@ client.on('interactionCreate', async interaction => {
     if(!guest) return interaction.reply({content:'That member is no longer in this server.',ephemeral:true});
     try {
       if(interaction.customId==='temp_vc_guest_add') {
+        if(interaction.guildId===MUNCH_ID&&!admitted(guest))return interaction.reply({content:'Guests must finish verification first.',ephemeral:true});
         await channel.permissionOverwrites.edit(guestId,{ViewChannel:true,Connect:true});
         await addTempVoiceGuest(interaction.guildId,channel.id,guestId);
         return interaction.reply({content:`✅ ${guest} now has **View Channel** and **Connect** permission for your room, even when it is locked.`,ephemeral:true});
@@ -1621,7 +1642,7 @@ client.on('interactionCreate', async interaction => {
   }
   if (interaction.isStringSelectMenu() && interaction.customId === 'ticket_category_select') {
     const modal=new ModalBuilder().setCustomId('ticket_form:'+interaction.values[0]).setTitle('Submit '+interaction.values[0]+' ticket');
-    modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ticket_subject').setLabel('Short subject').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100)),new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ticket_details').setLabel('Tell us what happened').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(4000)));
+    modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ticket_subject').setLabel('Short subject').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(100)),new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('ticket_details').setLabel('Tell us what happened').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(interaction.guildId===MUNCH_ID?3000:4000)));
     return interaction.showModal(modal);
   }
   if (interaction.isButton() && interaction.customId === 'ticket_close') {
@@ -1629,17 +1650,20 @@ client.on('interactionCreate', async interaction => {
     await interaction.reply({content:'🕊️ This ticket will close shortly.',ephemeral:true}); await deleteTicket(interaction.channelId).catch(()=>null); return setTimeout(()=>interaction.channel.delete('Ticket closed').catch(()=>null),1500);
   }
   if (interaction.isModalSubmit() && interaction.customId.startsWith('ticket_form:')) {
+    if(interaction.guildId===MUNCH_ID)await interaction.deferReply({ephemeral:true});
     const settings=await getTicketSettings(interaction.guildId); if(!settings) return interaction.reply({content:'Tickets are not set up yet.',ephemeral:true});
     const category=interaction.customId.split(':')[1], subject=interaction.fields.getTextInputValue('ticket_subject'), details=interaction.fields.getTextInputValue('ticket_details');
     const safe=interaction.user.username.toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,18)||'member';
     const staffRoles=await getTicketAccessRoles(interaction.guildId);
     const permissions=[{id:interaction.guild.roles.everyone.id,deny:[PermissionFlagsBits.ViewChannel]},{id:interaction.user.id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]},...staffRoles.map(item=>({id:item.role_id,allow:[PermissionFlagsBits.ViewChannel,PermissionFlagsBits.SendMessages,PermissionFlagsBits.ReadMessageHistory]}))];
-    const channel=await interaction.guild.channels.create({name:'ticket-'+safe,type:ChannelType.GuildText,parent:settings.ticket_category_id ?? undefined,permissionOverwrites:permissions});
+    const channel=await interaction.guild.channels.create({name:interaction.guildId===MUNCH_ID?'♡・'+interaction.id.slice(-6):'ticket-'+safe,type:ChannelType.GuildText,parent:settings.ticket_category_id ?? undefined,permissionOverwrites:permissions});
     await createTicket({guildId:interaction.guildId,channelId:channel.id,userId:interaction.user.id,category,subject});
+    if(interaction.guildId===MUNCH_ID)await channel.send({content:'୨୧　staff desk',components:[munchRow(munchButton('Claim','munch:ticketclaim'))]});
     const closeRow=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket_close').setLabel('Close ticket').setStyle(ButtonStyle.Danger));
     const staffMentions=staffRoles.map(item=>'<@&'+item.role_id+'>').join(' ');
     await channel.send({content:staffMentions||undefined,allowedMentions:{roles:staffRoles.map(item=>item.role_id)},embeds:[new EmbedBuilder().setColor(0xd9b8e8).setAuthor({name:interaction.user.globalName||interaction.user.username,iconURL:interaction.user.displayAvatarURL()}).setTitle('₊˚⊹ᰔ New '+category[0].toUpperCase()+category.slice(1)+' ticket').setDescription('♡ **From:** <@'+interaction.user.id+'>\n⭑ **Subject:** '+subject+'\n\n'+details+'\n\n₊˚⊹ᰔ Staff will be with you shortly.')]});
     const closePanel=await channel.send({embeds:[new EmbedBuilder().setColor(0xd9b8e8).setDescription('♡ When you are finished, use the button below to close this ticket. Staff may also close it when your concern has been resolved.')],components:[closeRow]}); ticketPanelMessages.set(channel.id,closePanel.id);
+    if(interaction.guildId===MUNCH_ID)return interaction.editReply('♡ Your private ticket is ready · <#'+channel.id+'>');
     return interaction.reply({content:'✅ Your private ticket has been created: <#'+channel.id+'>',ephemeral:true});
   }
   if (interaction.isStringSelectMenu() && interaction.customId === 'rules_section_select') {
@@ -1711,6 +1735,7 @@ client.on('interactionCreate', async interaction => {
       );
       const channel=await client.channels.fetch(channelId).catch(()=>null);
       if(!channel?.isTextBased()) return interaction.reply({content:'The configured confession channel is unavailable.',ephemeral:true});
+      if(interaction.guildId===MUNCH_ID){confessionEmbed.setTitle('ᝰ　little letter　♡　'+row.confession_number);buttons.addComponents(munchButton('Report','munch:report'));}
       const message=await channel.send({embeds:[confessionEmbed],components:[buttons]});
       await attachConfessionMessage(row.id,channelId,message.id);
       await sendAuditLog(client,interaction.guild,{eventType:'confession.create',actorId:interaction.user.id,targetId:channelId,data:{senderName:interaction.member?.displayName || interaction.member?.nick || interaction.user.globalName || interaction.user.username,summary:'A new confession was submitted.',confession:content,confessionId:row.confession_number,serverName:interaction.guild?.name ?? 'this server'}});
@@ -1925,6 +1950,7 @@ client.on('messageCreate', async message => {
   if (message.author.bot) return;
   if (isFeatureEnabled(message.guild.id,'moderation_filters') && await checkRapidSpam(message)) return;
   const chatXp=isFeatureEnabled(message.guild.id,'activity') ? await addChatXp(message.guild.id,message.author.id).catch(error=>{console.error(error);return null;}) : null;
+  if(message.guild.id===MUNCH_ID)munchActivity(message,chatXp).catch(console.error);
   if(chatXp===5000) await grantEligibleActivityRewards(message.guild).catch(error=>console.error('[ACTIVITY_REWARDS]',error));
   await recordProfileMessage(message.guild.id,message.author.id).catch(console.error);
   const quizSession=isFeatureEnabled(message.guild.id,'games')?await getActiveQuiz(message.guild.id,message.channelId).catch(()=>null):null;
