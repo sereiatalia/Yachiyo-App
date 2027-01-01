@@ -27,10 +27,14 @@ const compress = promisify(gzip);
 const decompress = promisify(gunzip);
 const partSize = 768 * 1024; // Leave space for Firestore metadata under the 1 MiB limit.
 
+function tableCount(snapshot) {
+  return Object.keys(snapshot.tables).length + Object.keys(snapshot.munchArchive ?? {}).length;
+}
+
 export async function saveSnapshot(ref, snapshot) {
-  const { guildId, exportedAt, tables } = snapshot;
+  const { guildId, exportedAt } = snapshot;
   const data = await compress(JSON.stringify(snapshot));
-  const meta = { guildId, exportedAt, tableCount: Object.keys(tables).length, encoding: 'gzip-json' };
+  const meta = { guildId, exportedAt, tableCount: tableCount(snapshot), encoding: 'gzip-json' };
   if (data.length <= partSize) return ref.create({ ...meta, data });
 
   // Publish the parent last so incomplete backups never appear in the restore list.
@@ -60,23 +64,24 @@ export async function readSnapshot(ref, guildId) {
   }
   const snapshot = JSON.parse((await decompress(data)).toString('utf8'));
   if (snapshot.guildId !== guildId || snapshot.exportedAt !== meta.exportedAt ||
-      Object.keys(snapshot.tables).length !== meta.tableCount) throw new Error('Backup metadata mismatch');
+      tableCount(snapshot) !== meta.tableCount) throw new Error('Backup metadata mismatch');
   return snapshot;
 }
 
 export async function backupGuildToFirebase(guildId, verify = false) {
   const store = getBackupStore();
   if (!store) return { skipped: true, reason: 'Firebase credentials are not configured.' };
-  const snapshot = await exportGuildData(guildId);
+  const snapshot = await exportGuildData(guildId, { firebase: true });
   const ref = store.collection('yachiyo_backups').doc(guildId).collection('snapshots').doc(snapshot.exportedAt.replace(/[:.]/g, '-'));
   await saveSnapshot(ref, snapshot);
   if (verify) {
     const saved = await readSnapshot(ref, guildId);
     if (JSON.stringify(saved) !== JSON.stringify(snapshot)) throw new Error('Backup readback mismatch');
-    console.log('[FIREBASE_BACKUP] verified', guildId, Object.keys(saved.tables).length, 'tables');
+    console.log('[FIREBASE_BACKUP] verified', guildId, tableCount(saved), 'tables',
+      saved.munchArchive ? { stateRows: saved.munchArchive.munch_state.length, weeklyRows: saved.munchArchive.munch_week.length } : '');
   }
-  await store.collection('yachiyo_backups').doc(guildId).set({ guildId, lastBackupAt: snapshot.exportedAt, tableCount: Object.keys(snapshot.tables).length }, { merge: true });
-  return { skipped: false, exportedAt: snapshot.exportedAt, tableCount: Object.keys(snapshot.tables).length };
+  await store.collection('yachiyo_backups').doc(guildId).set({ guildId, lastBackupAt: snapshot.exportedAt, tableCount: tableCount(snapshot) }, { merge: true });
+  return { skipped: false, exportedAt: snapshot.exportedAt, tableCount: tableCount(snapshot) };
 }
 
 export async function listGuildBackups(guildId, limit = 30) {
@@ -94,7 +99,11 @@ export async function listGuildBackups(guildId, limit = 30) {
 export async function getGuildBackup(guildId, snapshotId) {
   const store = getBackupStore();
   if (!store) return null;
-  return readSnapshot(store.collection('yachiyo_backups').doc(guildId).collection('snapshots').doc(snapshotId), guildId);
+  const snapshot = await readSnapshot(store.collection('yachiyo_backups').doc(guildId).collection('snapshots').doc(snapshotId), guildId);
+  // Dashboard downloads and automatic restores only handle guild-scoped tables.
+  if (!snapshot) return null;
+  const { munchArchive, ...standard } = snapshot;
+  return standard;
 }
 
 export function startFirebaseBackups(client, intervalMs = 15 * 60 * 1000) {

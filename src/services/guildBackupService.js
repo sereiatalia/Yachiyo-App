@@ -1,7 +1,8 @@
+import { MUNCH_ID } from '../ui/munch.js';
 import { db, query } from '../database/db.js';
 import { getReactionRolePanels } from './reactionRoleService.js';
 
-export async function exportGuildData(guildId) {
+export async function exportGuildData(guildId, { firebase = false } = {}) {
   await getReactionRolePanels(guildId);
   const client = await db.connect();
   try {
@@ -15,8 +16,16 @@ export async function exportGuildData(guildId) {
         JOIN reaction_role_panels panels ON panels.id=options.panel_id
         WHERE panels.guild_id=$1 ORDER BY options.panel_id,options.position,options.role_id`, [guildId])).rows;
     }
+    const snapshot = { schemaVersion: 1, exportedAt: new Date().toISOString(), guildId, tables };
+    // These tables have no guild_id. Keep them out of ordinary downloads and restores.
+    if (firebase && guildId === MUNCH_ID) {
+      snapshot.munchArchive = {
+        munch_state: (await client.query('SELECT key, value FROM public.munch_state ORDER BY key')).rows,
+        munch_week: (await client.query('SELECT week::text AS week, user_id, chat, voice FROM public.munch_week ORDER BY week, user_id')).rows,
+      };
+    }
     await client.query('COMMIT');
-    return { schemaVersion: 1, exportedAt: new Date().toISOString(), guildId, tables };
+    return snapshot;
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;

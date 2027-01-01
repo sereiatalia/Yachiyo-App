@@ -55,3 +55,37 @@ test('failed part write leaves no visible snapshot and legacy snapshots still lo
   await root.create(old);
   assert.deepEqual(await readSnapshot(root,'123'),old);
 });
+
+test('only Munch Firebase archives include custom state and every week in the same read-only transaction', async t => {
+  const { MUNCH_ID } = await import('../src/ui/munch.js');
+  const { db } = await import('../src/database/db.js');
+  const { exportGuildData } = await import('../src/services/guildBackupService.js');
+  const archive = {
+    munch_state: [{key:'bottom:intro',value:'1586355701154971710'}, {key:'review:1',value:null}, {key:'day',value:3}],
+    munch_week: ['2026-12-21','2026-12-28'].map(week=>({week,user_id:'1',chat:4,voice:2}))
+  };
+  const calls=[];
+  t.mock.method(db,'query',async()=>({rows:[]}));
+  t.mock.method(db,'connect',async()=>({
+    release(){},
+    async query(sql) {
+      calls.push(sql);
+      if (sql.includes('public.munch_state')) return {rows:archive.munch_state};
+      if (sql.includes('public.munch_week')) return {rows:archive.munch_week};
+      return {rows:[]};
+    }
+  }));
+  assert.equal((await exportGuildData('other',{firebase:true})).munchArchive,undefined);
+  assert.equal((await exportGuildData(MUNCH_ID)).munchArchive,undefined);
+  assert.ok(!calls.some(sql=>sql.includes('public.munch_')));
+  calls.length=0;
+  const backup=await exportGuildData(MUNCH_ID,{firebase:true});
+  assert.match(calls[0],/REPEATABLE READ READ ONLY/);
+  assert.equal(calls.at(-1),'COMMIT');
+  assert.deepEqual(backup.tables,{});
+  assert.deepEqual(backup.munchArchive,archive);
+  const {root,docs}=fixture();
+  await saveSnapshot(root,backup);
+  assert.equal(docs.get('snapshot').tableCount,2);
+  assert.deepEqual((await readSnapshot(root,MUNCH_ID)).munchArchive,archive);
+});
