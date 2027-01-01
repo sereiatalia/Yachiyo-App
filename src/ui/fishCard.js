@@ -1,4 +1,3 @@
-import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { AttachmentBuilder } from 'discord.js';
 import { RARITY_PHRASES } from '../config/fishRarities.js';
 import { rarityAccent } from './yachiyoTheme.js';
@@ -7,6 +6,7 @@ const WIDTH = 1000;
 const HEIGHT = 500;
 
 async function getBackground(url) {
+  const { loadImage } = await import('@napi-rs/canvas');
   const response = await fetch(url);
   if (!response.ok) throw new Error('Background unavailable');
   return loadImage(Buffer.from(await response.arrayBuffer()));
@@ -56,6 +56,7 @@ function drawFrame(ctx, accent) {
 }
 
 export async function createFishCard({ fish, rarity, valueBonus = 0, luckBonus = 0, badge = '' }) {
+  const { createCanvas } = await import('@napi-rs/canvas');
   const canvas = createCanvas(WIDTH, HEIGHT);
   const ctx = canvas.getContext('2d');
   const theme = rarityAccent(fish.rarity);

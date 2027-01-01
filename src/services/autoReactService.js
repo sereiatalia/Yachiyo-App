@@ -49,12 +49,17 @@ export async function clearAutoReacts(guildId, channelId) {
   cache.delete(`${guildId}:${channelId}`);
 }
 
+export function forgetAutoReacts(guildId, channelId) {
+  cache.delete(guildId + ":" + channelId);
+}
+
 const queues=new Map(), failures=new Map();
 export function autoReactHealth(guildId) {
   for(const [key,f] of failures) if(Date.now()-f.at>24*60*60_000) failures.delete(key);
   return [...failures.values()].filter(f=>f.guildId===guildId);
 }
 export function queueAutoReactions(message,emojis,enabled=()=>true) {
+  if (!emojis.length) return;
   const key=message.guild.id+':'+message.channelId;
   let queue=queues.get(key);
   if(!queue) { queue={jobs:[],running:false}; queues.set(key,queue); }

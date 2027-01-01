@@ -1,8 +1,10 @@
+import { profileCacheWithExpiry } from './maintenance.js';
 import { query } from '../database/db.js';
 
 let ready = false;
-const profileCache = new Map();
+
 const PROFILE_CACHE_MS = 2 * 60 * 1000;
+const profileCache = profileCacheWithExpiry(PROFILE_CACHE_MS);
 const HSR_API_ATTEMPTS = 3;
 
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));

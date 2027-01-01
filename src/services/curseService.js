@@ -57,11 +57,14 @@ export async function getCurseSettings(guildId) {
   return result.rows[0] ?? { enabled: false, words: [] };
 }
 
+let exemptionsReady = false;
 async function ensureCurseExemptRolesTable() {
+  if (exemptionsReady) return;
   await query(`CREATE TABLE IF NOT EXISTS curse_exempt_roles (
     guild_id TEXT NOT NULL, role_id TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (guild_id, role_id)
   )`);
+  exemptionsReady = true;
 }
 export async function addCurseExemptRole(guildId, roleId) {
   await ensureCurseExemptRolesTable();

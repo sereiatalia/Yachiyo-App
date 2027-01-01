@@ -1,3 +1,4 @@
+import { sweepChatState, skipOverlap } from './services/maintenance.js';
 import { startLauncher } from './ui/party.js';
 import { MUNCH_ID, memberId, admitted, find as munchChannel, munchWelcome, row as munchRow, button as munchButton } from './ui/munch.js';
 import { reserveLetter, releaseLetter, letterSent, startMunch, handleMunchInteraction, reactMunch, munchActivity } from './services/munch.js';
@@ -7,7 +8,7 @@ import { manageGiveaway } from './services/giveawayLifecycle.js';
 import { handleServerTools, startPartyExpiry } from './commands/serverTools.js';
 import { interactionFeature } from './services/interactionFeatures.js';
 import { dailyQuestion } from './services/communityPrompts.js';
-import { queueAutoReactions, autoReactHealth } from './services/autoReactService.js';
+import { queueAutoReactions, autoReactHealth, forgetAutoReacts } from './services/autoReactService.js';
 import { editOrCreatePanel, withPanelLock, fetchOwnedPanel } from './services/panelMessage.js';
 import {handlePza,ensurePzaEmojis,PZA_TITLE,syncPzaReactions,safeRole} from './services/pzaRoles.js';
 import 'dotenv/config';
@@ -166,7 +167,7 @@ const websiteServer = createServer(async (request, response) => {
     try {
       await authorizeDashboardRequest(request, guildId);
       if (request.method !== 'POST') return sendJson(response, 405, { error: 'Method not allowed.' });
-      const latest = (await listGuildBackups(guildId))[0];
+      const latest = (await listGuildBackups(guildId, 1))[0];
       if (!latest) return sendJson(response, 404, { error: 'No Firebase backup exists for this server yet.' });
       const storedBackup = await getGuildBackup(guildId, latest.id);
       if (!storedBackup) return sendJson(response, 404, { error: 'The latest Firebase backup could not be found.' });
@@ -230,7 +231,7 @@ const websiteServer = createServer(async (request, response) => {
       if (request.method !== 'GET') return sendJson(response, 405, { error: 'Method not allowed.' });
       const settings = {};
       for (const table of ['server_info_settings','rules_settings','ticket_settings','introduction_settings','curse_settings','spam_settings','truth_or_dare_settings','auto_react_settings','temp_voice_settings']) settings[table] = (await query(`SELECT * FROM "${table}" WHERE guild_id=$1 LIMIT 1`, [guildId])).rows[0] ?? null;
-      const latestBackup = (await listGuildBackups(guildId))[0] ?? null;
+      const latestBackup = (await listGuildBackups(guildId, 1))[0] ?? null;
       const guild = client.guilds.cache.get(guildId), me = guild.members.me;
       const required = ['ViewChannel','SendMessages','ReadMessageHistory','ManageChannels','ManageRoles','ModerateMembers','AddReactions'];
       const missingPermissions = required.filter(permission => !me?.permissions.has(PermissionFlagsBits[permission]));
@@ -317,6 +318,7 @@ const pendingTimeQuestions = new Map();
 const tempVoiceDeleteTimers = new Map();
 const spamMessageWindows = new Map();
 const spamBurstWarnings = new Map();
+setInterval(() => sweepChatState(spamMessageWindows, spamBurstWarnings, pendingTimeQuestions), 60_000).unref();
 
 function sendJson(response, status, body) {
   response.writeHead(status, {
@@ -520,18 +522,18 @@ function scheduleTempVoiceDeletion(channel) {
   if (!channel || channel.members.size) return;
   clearTimeout(tempVoiceDeleteTimers.get(channel.id));
   tempVoiceDeleteTimers.set(channel.id, setTimeout(async () => {
+    tempVoiceDeleteTimers.delete(channel.id);
     const fresh = await channel.guild.channels.fetch(channel.id).catch(() => null);
     if (!fresh?.isVoiceBased() || fresh.members.size) return;
     await deleteTempVoiceChannel(fresh.id).catch(console.error);
     await fresh.delete('Temporary voice channel was empty for 10 seconds').catch(console.error);
-    tempVoiceDeleteTimers.delete(channel.id);
   }, 10_000));
 }
 
 function scheduleBumpReminder(guildId, userId, remindAt) {
   const key=guildId+':'+userId; clearTimeout(bumpReminderTimers.get(key));
   const delay=Math.max(0,new Date(remindAt).getTime()-Date.now());
-  bumpReminderTimers.set(key,setTimeout(async()=>{ if(isGuildPaused(guildId)) return; const user=await client.users.fetch(userId).catch(()=>null); if(user) await user.send('₊˚⊹ᰔ Your Carl-bot bump cooldown is over. You can use `/bump` again now!').catch(()=>null); await markBumpReminderNotified(guildId,userId).catch(console.error); },delay));
+  bumpReminderTimers.set(key,setTimeout(async()=>{ bumpReminderTimers.delete(key); if(isGuildPaused(guildId)) return; const user=await client.users.fetch(userId).catch(()=>null); if(user) await user.send('₊˚⊹ᰔ Your Carl-bot bump cooldown is over. You can use `/bump` again now!').catch(()=>null); await markBumpReminderNotified(guildId,userId).catch(console.error); },delay));
 }
 
 async function keepVoiceConnection(guildId, channelId) {
@@ -715,11 +717,11 @@ const currentServerIds = client.guilds.cache.map(guild => guild.id);
   }
 
   for (const voice of await getVoiceChannels().catch(() => [])) ensureSavedVoiceConnection(voice.guild_id).catch(error=>console.error('[VOICE_STARTUP]',error));
-  const voiceWatchdog = setInterval(async () => {
+  const voiceWatchdog = setInterval(skipOverlap(async () => {
     for (const voice of await getVoiceChannels().catch(error=>{console.error('[VOICE_WATCHDOG]',error);return [];})) {
       ensureSavedVoiceConnection(voice.guild_id).catch(error=>console.error('[VOICE_WATCHDOG]',voice.guild_id,error));
     }
-  },30_000);
+  }),30_000);
   voiceWatchdog.unref?.();
   for (const reminder of await pendingBumpReminders().catch(() => [])) scheduleBumpReminder(reminder.guild_id,reminder.user_id,reminder.remind_at);
   for (const guild of client.guilds.cache.values()) {
@@ -735,7 +737,7 @@ const currentServerIds = client.guilds.cache.map(guild => guild.id);
     for (const {id,guild_id} of dueGiveaways) if (!isGuildPaused(guild_id)) client.emit('giveawayEnd',id);
   };
   await checkDueGiveaways();
-  const giveawayPoll = setInterval(checkDueGiveaways,15_000);
+  const giveawayPoll = setInterval(skipOverlap(checkDueGiveaways),15_000);
   giveawayPoll.unref?.();
   for (const guild of client.guilds.cache.values()) {
     if (!isGuildPaused(guild.id)) {
@@ -761,7 +763,10 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
     const channel = await newState.guild.channels.fetch(channelId).catch(() => null);
     if (!channel?.isVoiceBased()) { await deleteTempVoiceChannel(channelId).catch(console.error); continue; }
     if(newState.guild.id===MUNCH_ID&&channel.members.size)refreshTempVoiceWelcome(channel).catch(console.error);
-    if (channel.members.size) clearTimeout(tempVoiceDeleteTimers.get(channelId));
+    if (channel.members.size) {
+      clearTimeout(tempVoiceDeleteTimers.get(channelId));
+      tempVoiceDeleteTimers.delete(channelId);
+    }
     else scheduleTempVoiceDeletion(channel);
   }
   if (!newState.member?.user.bot && newState.channelId) {
@@ -867,7 +872,7 @@ client.recountProfiles=async guild => {
     for(const channel of readable) {
       channels++; let before;
       while(true) {
-        const batch=await channel.messages.fetch({limit:100,before}).catch(()=>null);
+        const batch=await channel.messages.fetch({limit:100,before,cache:false}).catch(()=>null);
         if(!batch?.size) break;
         for(const message of batch.values()) if(!message.author?.bot) { counts.set(message.author.id,(counts.get(message.author.id)??0)+1); messages++; }
         if(batch.size<100) break;
@@ -1203,7 +1208,10 @@ client.on('messageReactionRemove', async (reaction, user) => {
 client.on('introductionPanelRefresh', (guildId) => {
   if (isGuildPaused(guildId)) return;
   clearTimeout(introductionPanelTimers.get(guildId));
-  introductionPanelTimers.set(guildId, setTimeout(() => refreshIntroductionPanel(guildId).catch(console.error), 1500));
+  introductionPanelTimers.set(guildId, setTimeout(() => {
+    introductionPanelTimers.delete(guildId);
+    refreshIntroductionPanel(guildId).catch(console.error);
+  }, 1500));
 });
 async function refreshIntroductionPanel(guildId) { return withPanelLock('intro:'+guildId, async () => {
   if (isGuildPaused(guildId)) return;
@@ -1290,6 +1298,10 @@ client.on('channelCreate', async channel => {
   sendAuditLog(client,channel.guild,{eventType:'channel.create',actorId:entry?.executor?.id ?? null,targetId:channel.id,data:{createdBy,summary:`Channel **${channel.name}** was created by **${entry?.executor?.tag ?? 'an unknown user'}**.`}}).catch(console.error);
 });
 client.on('channelDelete', async channel => {
+  clearTimeout(ticketPanelTimers.get(channel.id));
+  ticketPanelTimers.delete(channel.id);
+  ticketPanelMessages.delete(channel.id);
+  forgetAutoReacts(channel.guildId, channel.id);
   if (isGuildPaused(channel.guild?.id)) return;
   if (!channel.guild) return;
   await new Promise(resolve => setTimeout(resolve, 500));
@@ -2016,18 +2028,19 @@ client.on('messageCreate', async message => {
   if (ticket) {
     clearTimeout(ticketPanelTimers.get(message.channelId));
     ticketPanelTimers.set(message.channelId,setTimeout(async()=>{
+      ticketPanelTimers.delete(message.channelId);
       const oldId=ticketPanelMessages.get(message.channelId);
       const panel=await editOrCreatePanel(message.channel,oldId,{embeds:[new EmbedBuilder().setColor(0xd9b8e8).setDescription('♡ When you are finished, use the button below to close this ticket. Staff may also close it when your concern has been resolved.')],components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('ticket_close').setLabel('Close ticket').setStyle(ButtonStyle.Danger))]}).catch(()=>null); if(panel) ticketPanelMessages.set(message.channelId,panel.id);
     },2000));
   }
   try {
-    const settings = await getCurseSettings(message.guild.id);
-    const exemptRoles=await getCurseExemptRoles(message.guild.id).catch(()=>[]);
+    const settings = isFeatureEnabled(message.guild.id,'moderation_filters') ? await getCurseSettings(message.guild.id) : null;
+    const exemptRoles=settings?.enabled ? await getCurseExemptRoles(message.guild.id).catch(()=>[]) : [];
     const isExempt=exemptRoles.some(item=>message.member?.roles.cache.has(item.role_id));
-    const matchedWords = isFeatureEnabled(message.guild.id,'moderation_filters') && settings.enabled && !isExempt ? findMatchedCurseWords(message.content, settings.words) : [];
+    const matchedWords = settings?.enabled && !isExempt ? findMatchedCurseWords(message.content, settings.words) : [];
     if (matchedWords.length) {
       filteredMessageIds.add(message.id);
-      await message.delete().catch(() => null);
+      await message.delete().catch(() => filteredMessageIds.delete(message.id));
       const warningCounts = [];
       for (const word of matchedWords) {
         warningCounts.push({ word, count: await recordCurseWarning({ guildId: message.guild.id, userId: message.author.id, word }) });

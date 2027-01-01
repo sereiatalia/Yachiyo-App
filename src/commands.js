@@ -233,7 +233,7 @@ export async function handleCommand(interaction) {
       return interaction.editReply({embeds:[yEmbed('☾ YACHIYO FEATURES',Object.entries(guildFeatures(interaction.guildId)).map(([feature,on])=>`**${feature}** · ${on?'On':'Off'}`).join('\n')+'\n\nSaved data is kept when a feature is off. VC Join and Create VC stay available.')]});
     }
     if (interaction.options.getSubcommand()==='status') {
-      const latest=(await listGuildBackups(interaction.guildId))[0];
+      const latest=(await listGuildBackups(interaction.guildId, 1))[0];
       return interaction.editReply({embeds:[yEmbed('☾ BACKUP STATUS',latest?`Last successful backup: <t:${Math.floor(new Date(latest.exportedAt).getTime()/1000)}:F>\n**${latest.tableCount} tables** saved.\n\nUse \`/backup export\` to download a current copy.`:'No successful Firebase backup is recorded for this server. Use `/backup export` to save a current copy.')]});
     }
     const backup=await exportGuildData(interaction.guildId);

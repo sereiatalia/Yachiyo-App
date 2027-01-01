@@ -384,7 +384,7 @@ export async function startMunch(client,paused){
  if(!guild)return;
  await tables();
  await query('CREATE TABLE IF NOT EXISTS munch_week(week DATE,user_id TEXT,chat INT DEFAULT 0,voice INT DEFAULT 0,PRIMARY KEY(week,user_id))');
- await query("DELETE FROM munch_week WHERE week < current_date-14");
+ // Preserve past weeks on restart. The leaderboard already filters to the current week.
  const on=(event,fn)=>client.on(event,(x,...args)=>{
    if(!paused(g)&&(x.guild?.id||args[0]?.id)===g)Promise.resolve(fn(x,...args)).catch(console.error);
  });

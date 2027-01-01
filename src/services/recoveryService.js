@@ -218,7 +218,7 @@ export async function scanGuildForRecovery(guild, { messageLimit = DEFAULT_MESSA
     let before;
     let seenInChannel = 0;
     while (seenInChannel < messageLimit) {
-      const batch = await channel.messages.fetch({ limit: 100, before }).catch(() => null);
+      const batch = await channel.messages.fetch({ limit: 100, before, cache: false }).catch(() => null);
       if (!batch?.size) break;
       for (const message of batch.values()) {
         seenInChannel++;

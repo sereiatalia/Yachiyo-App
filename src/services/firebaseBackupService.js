@@ -1,4 +1,5 @@
 import { initializeApp, cert, getApps } from 'firebase-admin/app';
+import { skipOverlap } from './maintenance.js';
 import { getFirestore } from 'firebase-admin/firestore';
 import { isGuildPaused } from './botPauseService.js';
 import { isFeatureEnabled } from './guildFeatureService.js';
@@ -29,11 +30,16 @@ export async function backupGuildToFirebase(guildId) {
   return { skipped: false, exportedAt: snapshot.exportedAt, tableCount: Object.keys(snapshot.tables).length };
 }
 
-export async function listGuildBackups(guildId) {
+export async function listGuildBackups(guildId, limit = 30) {
   const store = getBackupStore();
   if (!store) return [];
-  const snapshot = await store.collection('yachiyo_backups').doc(guildId).collection('snapshots').orderBy('exportedAt', 'desc').limit(30).get();
-  return snapshot.docs.map(doc => ({ id: doc.id, exportedAt: doc.data().exportedAt, tableCount: Object.keys(doc.data().tables || {}).length }));
+  const snapshots = store.collection('yachiyo_backups').doc(guildId).collection('snapshots');
+  const summaries = [];
+  for await (const doc of snapshots.orderBy('exportedAt', 'desc').limit(limit).stream()) {
+    const data = doc.data();
+    summaries.push({ id: doc.id, exportedAt: data.exportedAt, tableCount: Object.keys(data.tables || {}).length });
+  }
+  return summaries;
 }
 
 export async function getGuildBackup(guildId, snapshotId) {
@@ -44,12 +50,12 @@ export async function getGuildBackup(guildId, snapshotId) {
 }
 
 export function startFirebaseBackups(client, intervalMs = 15 * 60 * 1000) {
-  const run = async () => {
+  const run = skipOverlap(async () => {
     for (const guild of client.guilds.cache.values()) {
       if (isGuildPaused(guild.id) || !isFeatureEnabled(guild.id,'backups')) continue;
       await backupGuildToFirebase(guild.id).catch(error => console.error('[FIREBASE_BACKUP]', guild.id, error));
     }
-  };
+  });
   run();
   return setInterval(run, intervalMs);
 }

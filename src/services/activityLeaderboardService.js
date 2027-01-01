@@ -15,7 +15,8 @@ async function ensureActivityTable() {
   // Carry forward historical profile-message totals as starting chat XP without lowering existing XP.
   await query(`INSERT INTO guild_member_activity (guild_id,user_id,chat_xp)
     SELECT guild_id,user_id,message_count FROM member_profile_stats
-    ON CONFLICT (guild_id,user_id) DO UPDATE SET chat_xp=GREATEST(guild_member_activity.chat_xp,EXCLUDED.chat_xp)`);
+    ON CONFLICT (guild_id,user_id) DO UPDATE SET chat_xp=EXCLUDED.chat_xp
+    WHERE guild_member_activity.chat_xp < EXCLUDED.chat_xp`);
   ready = true;
 }
 
@@ -64,7 +65,8 @@ export async function reconcileVoiceActivity(guildId, activeUserIds) {
   if(ids.length) await query(`INSERT INTO guild_member_activity (guild_id,user_id,voice_started_at)
     SELECT $1,active.user_id,NOW() FROM unnest($2::text[]) AS active(user_id)
     ON CONFLICT (guild_id,user_id) DO UPDATE
-      SET voice_started_at=COALESCE(guild_member_activity.voice_started_at,NOW()),updated_at=NOW()`,[guildId,ids]);
+      SET voice_started_at=NOW(),updated_at=NOW()
+      WHERE guild_member_activity.voice_started_at IS NULL`,[guildId,ids]);
   await query(`UPDATE guild_member_activity
     SET voice_seconds=voice_seconds+GREATEST(0,EXTRACT(EPOCH FROM (NOW()-voice_started_at))::BIGINT),
       voice_started_at=NULL,updated_at=NOW()

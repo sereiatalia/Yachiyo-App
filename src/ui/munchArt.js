@@ -1,6 +1,10 @@
-import {createCanvas} from '@napi-rs/canvas';
+import {createRequire} from 'node:module';
+const require = createRequire(import.meta.url);
+let lace;
 const white='#fffdfc', pink='#ffbbd2', edge='#d78ca6', ink='#844e65';
 export function art(title,kind='banner',color=pink){
+ if(kind==='lace' && lace)return Buffer.from(lace);
+ const {createCanvas}=require('@napi-rs/canvas');
  const size=kind==='banner'?[1080,264]:kind==='lace'?[920,38]:[128,128];
  const canvas=createCanvas(...size),x=canvas.getContext('2d');
  x.lineJoin='round';x.lineCap='round';x.textAlign='center';x.textBaseline='middle';
@@ -82,5 +86,7 @@ export function art(title,kind='banner',color=pink){
    oval(64,69,49,51,color,0,5);bow(64,20,17);
    x.font='bold 73px DejaVu Sans';x.strokeStyle=ink;x.lineWidth=6;x.strokeText(title,64,72);x.fillStyle=white;x.fillText(title,64,72);
  }
- return canvas.toBuffer('image/png');
+ const png=canvas.toBuffer('image/png');
+ if(kind==='lace')lace=Buffer.from(png);
+ return png;
 }
