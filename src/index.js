@@ -3,7 +3,7 @@ import { startLauncher } from './ui/party.js';
 import { MUNCH_ID, memberId, admitted, find as munchChannel, munchWelcome, row as munchRow, button as munchButton } from './ui/munch.js';
 import { reserveLetter, releaseLetter, letterSent, startMunch, handleMunchInteraction, reactMunch, munchActivity } from './services/munch.js';
 import { memberWelcome } from './ui/memberWelcome.js';
-import { tempVoiceControls, tempVoicePrivacyControls, tempVoicePanel, tempVoiceInfo, privacyDescription, refreshTempVoiceWelcome } from './ui/tempVoice.js';
+import { tempVoiceControls, tempVoicePrivacyControls, tempVoicePanel, tempVoiceInfo, privacyDescription, refreshTempVoiceWelcome, scheduleVoicePanel } from './ui/tempVoice.js';
 import { manageGiveaway } from './services/giveawayLifecycle.js';
 import { handleServerTools, startPartyExpiry } from './commands/serverTools.js';
 import { interactionFeature } from './services/interactionFeatures.js';
@@ -1964,6 +1964,9 @@ client.on('interactionCreate', async interaction => {
 client.on('messageCreate', async message => {
   if (!message.guild) return;
   if (isGuildPaused(message.guild.id)) return;
+  if (!message.author.bot && !message.system && message.channel.type === ChannelType.GuildVoice) {
+    scheduleVoicePanel(message.channel, id => isGuildPaused(message.guildId) ? null : getTempVoiceChannel(id));
+  }
   const interactionName = message.interactionMetadata?.name ?? message.interaction?.commandName;
   if (interactionName === 'bump') {
     const userId = message.interactionMetadata?.user?.id ?? message.interaction?.user?.id ?? (!message.author.bot ? message.author.id : null);

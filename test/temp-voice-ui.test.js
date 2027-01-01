@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Collection } from 'discord.js';
-import {tempVoicePanel,tempVoicePrivacyControls,tempVoiceInfo,refreshTempVoiceWelcome} from '../src/ui/tempVoice.js';
+import {tempVoicePanel,tempVoicePrivacyControls,tempVoiceInfo,refreshTempVoiceWelcome,scheduleVoicePanel} from '../src/ui/tempVoice.js';
 
 test('room controls and paired privacy rows retain existing interaction IDs',()=>{
   const panel=tempVoicePanel('123');
@@ -42,4 +42,24 @@ test('history failure does not replace or delete a missing old panel',async()=>{
   const page=new Collection(Array.from({length:100},(_,i)=>[String(i),{id:String(i),author:{id:'member'},embeds:[]}]));
   const channel={id:'room',client:{user:{id:'bot'}},messages:{fetch:async()=>page}};
   await assert.rejects(refreshTempVoiceWelcome(channel),/did not advance/);
+});
+
+test('voice panel moves once six seconds after the last chat and preserves reacted panels',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const actions=[];
+  const old={id:'old',author:{id:'bot'},embeds:[{title:'Your voice room'}],reactions:{cache:new Map()},delete:async()=>actions.push('delete')};
+  const channel={id:'room',members:{size:1},client:{user:{id:'bot'}},messages:{fetch:async()=>new Collection([[old.id,old]])},
+    send:async payload=>{assert.deepEqual(payload.allowedMentions,{parse:[]});actions.push(payload.content);}};
+  const chat=()=>scheduleVoicePanel(channel,async()=>({owner_id:'owner'}));
+  const tick=async ms=>{t.mock.timers.tick(ms);await new Promise(resolve=>setImmediate(resolve));};
+  chat();await tick(5000);chat();await tick(5999);
+  assert.deepEqual(actions,[]);
+  await tick(1);await tick(6000);
+  assert.deepEqual(actions,['<@owner>','delete']);
+  old.reactions.cache.set('heart',3);
+  chat();await tick(6000);
+  assert.deepEqual(actions,['<@owner>','delete','<@owner>']);
+  channel.members.size=0;
+  chat();await tick(6000);
+  assert.equal(actions.length,3);
 });

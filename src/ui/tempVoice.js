@@ -51,7 +51,7 @@ export function tempVoicePanel(channelId,channel,owner) {
 }
 
 // Keep legacy titles and stable button IDs recognizable across future design changes.
-export async function refreshTempVoiceWelcome(channel) {
+async function findVoiceWelcome(channel) {
   if (!channel.messages?.fetch) return;
   let before;
   for (;;) {
@@ -59,10 +59,41 @@ export async function refreshTempVoiceWelcome(channel) {
     const welcome = messages.find(message => message.author.id === channel.client.user.id &&
       (message.embeds.some(embed => ['୨୧ Your temporary VC is ready', 'Your voice room'].includes(embed.title)) ||
        message.components?.some(row => row.components?.some(button => button.customId === 'temp_vc_rename'))));
-    if (welcome) return welcome.edit({...tempVoicePanel(channel.id,channel,welcome.mentions?.users?.first()?.id || welcome.content?.match(/\d{17,20}/)?.[0]), allowedMentions:{parse:[]}});
+    if (welcome) return welcome;
     if (messages.size < 100) return;
     const oldest = messages.last().id;
     if (!oldest || oldest === before) throw new Error('Voice panel history did not advance');
     before = oldest;
   }
+}
+
+export async function refreshTempVoiceWelcome(channel) {
+  const welcome = await findVoiceWelcome(channel);
+  if (welcome) return welcome.edit({...tempVoicePanel(channel.id,channel,welcome.mentions?.users?.first()?.id || welcome.content?.match(/\d{17,20}/)?.[0]), allowedMentions:{parse:[]}});
+}
+
+const quietTimers = new Map();
+
+export function scheduleVoicePanel(channel, lookupRoom) {
+  clearTimeout(quietTimers.get(channel.id));
+  const timer = setTimeout(async () => {
+    try {
+      const room = await lookupRoom(channel.id);
+      if (!room || !channel.members.size) return;
+      const old = await findVoiceWelcome(channel);
+      if (!old || old.id === channel.lastMessageId || quietTimers.get(channel.id) !== timer || !channel.members.size) return;
+      await channel.send({
+        content: '<@' + room.owner_id + '>',
+        allowedMentions: {parse: []},
+        ...tempVoicePanel(channel.id, channel, room.owner_id)
+      });
+      // Reactions stay on their original message in Discord.
+      if (!old.pinned && !old.reactions.cache.size) await old.delete();
+    } catch (error) {
+      console.error('[TEMP_VC_PANEL]', error.message);
+    } finally {
+      if (quietTimers.get(channel.id) === timer) quietTimers.delete(channel.id);
+    }
+  }, 6000);
+  quietTimers.set(channel.id, timer);
 }
