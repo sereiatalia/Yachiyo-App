@@ -57,3 +57,22 @@ test('activity sync only initializes missing voice sessions and never lowers XP'
   assert.deepEqual(sql.at(-2).params,['guild',['a','b']]);
   assert.match(sql.at(-1).text,/NOT \(user_id=ANY/);
 });
+
+test('giveaway polling ignores incomplete drafts but keeps pending results and cancellations', async t => {
+  process.env.DATABASE_URL='postgresql://localhost/yachiyo_test';
+  const {DatabaseSync}=await import('node:sqlite');
+  const sql=new DatabaseSync(':memory:');
+  t.after(()=>sql.close());
+  sql.function('NOW',()=>10);
+  sql.exec(`CREATE TABLE giveaways(id INTEGER,guild_id TEXT,status TEXT,ends_at INTEGER,emoji TEXT,message_id TEXT);
+    INSERT INTO giveaways VALUES (1,'g','active',1,NULL,'a'),(2,'g','active',2,'','b'),
+      (3,'g','active',3,'heart',NULL),(4,'g','active',10,'heart','c'),
+      (5,'g','active',11,'heart','d'),(6,'g','ending',12,NULL,'e'),
+      (7,'g','cancelling',13,NULL,'f'),(8,'g','ended',5,'heart','g');`);
+  const {db}=await import('../src/database/db.js');
+  const {getDueGiveaways}=await import('../src/services/giveawayService.js');
+  t.mock.method(db,'query',async text=>({rows:sql.prepare(text).all()}));
+  assert.deepEqual((await getDueGiveaways()).map(x=>x.id),[4,6,7]);
+  sql.exec("UPDATE giveaways SET emoji='heart' WHERE id=1");
+  assert.deepEqual((await getDueGiveaways()).map(x=>x.id),[1,4,6,7]);
+});
