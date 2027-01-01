@@ -43,10 +43,15 @@ async function panels(){
 }
 async function choices(roles){
  const roleIds={};
+ const palette=[0xe373a0,0xa086e5,0x6d9fe5,0xf18c86,0xbf79c9,0xd69362,0x8091d4,0xd76e85];
+ const accents=new Map();
+ Object.entries(groups).forEach(([key,list],j)=>{
+   if(!colorGroup(key))list.forEach((name,i)=>accents.set(name,palette[(i+j*3)%palette.length]));
+ });
  for(const name of [...Object.values(groups).flat(),...Object.values(levels),'୨୧ ﹒ host']){
    const existing=roles.filter(x=>x.name===name);
    if(existing.length>1||existing[0]&&existing[0].permissions!=='0')throw Error('Check role '+name);
-   const color=shades[name]?parseInt(shades[name],16):0;
+   const color=shades[name]?parseInt(shades[name],16):(accents.get(name)??0);
    const role=existing[0]||await r.post(R.guildRoles(g),{body:{name,permissions:'0',color}});
    if(color&&role.color!==color)await r.patch(R.guildRole(g,role.id),{body:{color}});
    roleIds[name]=role.id;
@@ -74,7 +79,7 @@ async function choices(roles){
    const k=colorGroup(group)?'colors':'roles',key=group==='pings'?'roles':group;
    const es=list.map((v,i)=>emojis[colorGroup(group)?'munch_h'+Object.keys(shades).indexOf(v):'munch_n'+(i+1)]);
    const options=Object.fromEntries(es.map((e,i)=>[e.id,list[i]]));
-   const text=list.map((v,i)=>['୨୧','ᝰ','♡','𐙚','✧','꒰ა','☆','ᙏ̤̫'][i%8]+'　﹒　<:'+es[i].name+':'+es[i].id+'>　<@&'+roleIds[v]+'>').join('\n');
+   const text=list.map((v,i)=>'<:'+es[i].name+':'+es[i].id+'>　﹒　<@&'+roleIds[v]+'>').join('\n');
    const titles={watch:'watch party',social:'together pings',colors:'original shades',mix:'little neutrals'};
    const h=card(titles[group]||group,text+'\n\n'+(colorGroup(group)?'Pick one shade across all palettes.':'React to add or remove a role.')+'　♡');
    h.image={url:'attachment://lace.png'};
