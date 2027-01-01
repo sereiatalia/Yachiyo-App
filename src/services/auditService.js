@@ -60,7 +60,7 @@ export function formatEvent(payload) {
       { name: 'Time', value: data.kickedAt ? new Date(data.kickedAt).toLocaleTimeString('en-US', { timeZone: LOG_TIME_ZONE }) : new Date().toLocaleTimeString('en-US', { timeZone: LOG_TIME_ZONE }), inline: false }
     );
   } else if (payload.eventType.startsWith('confession.')) {
-    embed.addFields({ name: 'Sender', value: clip(data.senderName) || 'Unknown member', inline: false });
+    embed.addFields({ name: 'Sender', value: data.anonymous ? 'Anonymous' : clip(data.senderName) || 'Unknown member', inline: false });
   } else if (data.actorLabel || payload.actorId) embed.addFields({ name: data.actorLabel ?? 'Sender', value: data.actorLabel ? clip(data.actorLabel) : '<@' + payload.actorId + '>', inline: false });
   if (data.messageId && !['message.delete','message.edit'].includes(payload.eventType)) embed.addFields({ name: 'Message ID', value: '`' + data.messageId + '`', inline: false });
   if (data.authorId && !['message.delete','message.edit'].includes(payload.eventType)) embed.addFields({ name: 'Message author', value: '<@' + data.authorId + '>', inline: false });
@@ -128,7 +128,13 @@ async function reuploadDeletedAttachments(details = []) {
   return { files, failedUrls };
 }
 
+export function anonymousAudit(payload) {
+  return {eventType:payload.eventType,actorId:null,targetId:payload.targetId,
+    data:{anonymous:true,confessionId:payload.data?.confessionId,serverName:payload.data?.serverName,summary:'Anonymous confession activity.'}};
+}
+
 export async function sendAuditLog(client, guild, payload) {
+  if (/ajinomoto/i.test(guild.name) && payload.eventType.startsWith('confession.')) payload=anonymousAudit(payload);
   if (guild.id===MUNCH_ID && payload.eventType.startsWith('confession.')) return;
   if (payload.actorId && payload.actorId === client.user?.id) return;
   if (payload.data?.isBotEvent) return;

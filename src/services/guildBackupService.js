@@ -63,7 +63,31 @@ export async function validateGuildBackup(guildId, backup) {
   return validateGuildBackupData(guildId, backup, existing);
 }
 
-export async function importGuildData(guildId, tables) {
+export function validateMunchArchive(guildId, archive) {
+  if (archive === undefined) return;
+  if (guildId !== MUNCH_ID || !archive || Object.keys(archive).sort().join() !== 'munch_state,munch_week') throw new Error('Invalid Munch archive scope');
+  for (const name of ['munch_state','munch_week']) {
+    if (!Array.isArray(archive[name])) throw new Error('Invalid archive table ' + name);
+    const keys = new Set();
+    for (const row of archive[name]) {
+      if (!row || typeof row !== 'object') throw new Error('Invalid archive record');
+      let key;
+      if (name === 'munch_state') {
+        if (typeof row.key !== 'string' || !Object.hasOwn(row,'value')) throw new Error('Invalid state record');
+        key=row.key;
+      } else {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(row.week) || typeof row.user_id !== 'string' ||
+          !Number.isInteger(row.chat) || !Number.isInteger(row.voice) || row.chat<0 || row.voice<0) throw new Error('Invalid leaderboard record');
+        key=row.week+':'+row.user_id;
+      }
+      if (keys.has(key)) throw new Error('Duplicate archive key');
+      keys.add(key);
+    }
+  }
+}
+
+export async function importGuildData(guildId, tables, munchArchive) {
+  validateMunchArchive(guildId, munchArchive);
   await getReactionRolePanels(guildId);
   const connection = await db.connect();
   const imported = {};
@@ -129,6 +153,14 @@ export async function importGuildData(guildId, tables) {
         const sequence = (await connection.query('SELECT pg_get_serial_sequence($1,$2) AS sequence', [table, column])).rows[0]?.sequence;
         if (sequence) await connection.query(`SELECT setval($1, COALESCE((SELECT MAX("${column.replace(/"/g, '""')}") FROM "${safeTable}"), 1), EXISTS (SELECT 1 FROM "${safeTable}"))`, [sequence]);
       }
+    }
+    if (munchArchive) {
+      await connection.query('DELETE FROM munch_state');
+      await connection.query('DELETE FROM munch_week');
+      for (const row of munchArchive.munch_state) await connection.query('INSERT INTO munch_state(key,value) VALUES($1,$2)',[row.key,JSON.stringify(row.value)]);
+      for (const row of munchArchive.munch_week) await connection.query('INSERT INTO munch_week(week,user_id,chat,voice) VALUES($1,$2,$3,$4)',[row.week,row.user_id,row.chat,row.voice]);
+      imported.munch_state=munchArchive.munch_state.length;
+      imported.munch_week=munchArchive.munch_week.length;
     }
     await connection.query('COMMIT');
     return imported;

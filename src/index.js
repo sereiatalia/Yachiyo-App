@@ -1,3 +1,4 @@
+import { startServerHealth } from './services/serverHealth.js';
 import { sweepChatState, skipOverlap } from './services/maintenance.js';
 import { startLauncher } from './ui/party.js';
 import { MUNCH_ID, memberId, admitted, find as munchChannel, munchWelcome, row as munchRow, button as munchButton } from './ui/munch.js';
@@ -525,8 +526,10 @@ function scheduleTempVoiceDeletion(channel) {
     tempVoiceDeleteTimers.delete(channel.id);
     const fresh = await channel.guild.channels.fetch(channel.id).catch(() => null);
     if (!fresh?.isVoiceBased() || fresh.members.size) return;
-    await deleteTempVoiceChannel(fresh.id).catch(console.error);
-    await fresh.delete('Temporary voice channel was empty for 10 seconds').catch(console.error);
+    try {
+      await fresh.delete('Temporary voice channel was empty for 10 seconds');
+      await deleteTempVoiceChannel(fresh.id);
+    } catch(error) { console.error('[TEMP_VC_DELETE]',error.message); }
   }, 10_000));
 }
 
@@ -692,6 +695,7 @@ client.once('ready', async () => {
   console.log(`Yachiyo is online as ${client.user.tag}`);
   await restoreExistingReactionRoles();
   startFirebaseBackups(client);
+  startServerHealth(client);
   client.user.setPresence({
     activities: [{ name: 'Yachiyo', state: 'Managing Servers', type: ActivityType.Custom }],
     status: 'online',

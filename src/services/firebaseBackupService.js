@@ -96,12 +96,13 @@ export async function listGuildBackups(guildId, limit = 30) {
   return summaries;
 }
 
-export async function getGuildBackup(guildId, snapshotId) {
+export async function getGuildBackup(guildId, snapshotId, { includeArchive = false } = {}) {
   const store = getBackupStore();
   if (!store) return null;
   const snapshot = await readSnapshot(store.collection('yachiyo_backups').doc(guildId).collection('snapshots').doc(snapshotId), guildId);
   // Dashboard downloads and automatic restores only handle guild-scoped tables.
   if (!snapshot) return null;
+  if (includeArchive) return snapshot;
   const { munchArchive, ...standard } = snapshot;
   return standard;
 }
@@ -111,7 +112,14 @@ export function startFirebaseBackups(client, intervalMs = 15 * 60 * 1000) {
   const run = skipOverlap(async () => {
     for (const guild of client.guilds.cache.values()) {
       if (isGuildPaused(guild.id) || !isFeatureEnabled(guild.id,'backups')) continue;
-      await backupGuildToFirebase(guild.id, verify).catch(error => console.error('[FIREBASE_BACKUP]', guild.id, error));
+      try {
+        const result=await backupGuildToFirebase(guild.id, verify);
+        if(result.skipped)throw Error(result.reason);
+      } catch(error) {
+        console.error('[FIREBASE_BACKUP]',guild.id,error.message);
+        const {monitored,ownerAlert}=await import('./serverHealth.js');
+        if(monitored(guild))await ownerAlert(guild,'backup-failed','Firebase backup failed. Existing snapshots are retained. Please check the Yachiyo service logs.');
+      }
     }
     verify = false;
   });
