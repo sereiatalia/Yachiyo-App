@@ -1,3 +1,4 @@
+import {botProfileCommand,handleBotProfile} from './commands/botProfile.js';
 import { serverToolCommands, handleServerTools } from './commands/serverTools.js';
 import { moderate, lockChannel } from './services/safeModeration.js';
 import { commandHelp } from './ui/commandHelp.js';
@@ -65,6 +66,7 @@ export const GUESS_CHARACTERS = [
 const yEmbed = (title, description, color = YACHIYO_PURPLE) => new EmbedBuilder().setColor(color).setTitle(title).setDescription(description).setFooter({ text: 'Yachiyo • Cosmic server manager' });
 export function buildHelpView(category='start') { return commandHelp(commands,category); }
 export const commands = [
+  botProfileCommand,
   ...serverToolCommands.map(c=>({name:c.name,toJSON:()=>c})),
   new SlashCommandBuilder().setName('pzarolescreate').setDescription('Create PZA class roles with colors matching their game icons.').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setDMPermission(false),
   new SlashCommandBuilder().setName('pzaupdateroles').setDescription('Update existing PZA class role colors to match their game icons.').setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setDMPermission(false),
@@ -200,6 +202,7 @@ export const commands = [
   ,new SlashCommandBuilder().setName('fishbattlepvp').setDescription('Challenge another fisher.').addUserOption(o=>o.setName('user').setDescription('Opponent').setRequired(true))
 ].filter(c=>!['balance','daily','work','fish','economy-add','admin-abuse','pay','deposit','withdraw','level','fish-setup','fishinventory','fishalmanac','give','gamble','rob','fishprofile','fishleaderboard','server-shop','server-inventory','fishshop','fishrod','fishstatuseffects','fishdrink','fishmarket','fishaquarium','fishbattle','fishbattlepvp','bump-panel','bump-status'].includes(c.name)).map(c=>c.toJSON());
 export async function handleCommand(interaction) {
+  if(await handleBotProfile(interaction))return;
   const name=interaction.commandName;
   const definition=commands.find(c=>c.name===name);
   if(definition?.default_member_permissions && !interaction.memberPermissions?.has(BigInt(definition.default_member_permissions))) return interaction.reply({content:'You do not have the permissions required for this command.',ephemeral:true});

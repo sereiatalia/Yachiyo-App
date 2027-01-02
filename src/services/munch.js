@@ -219,7 +219,7 @@ export async function handleMunchInteraction(i){
  if(id==='munch:invite'){
    await i.deferReply({ephemeral:true});
    const invite=await sharedInvite(guild,i.client.user.id);
-   await tell('Copy this little note ♡\n\n```\n꒰ᐢ. .ᐢ꒱  come hang out with me in Munch ♡\nWe can chat, watch movies or share a cozy call.\nAt the entrance, put @'+i.user.username+' as your inviter.\n'+invite.url+'\n```');
+   await tell('Copy this little note ♡\n\n꒰ᐢ. .ᐢ꒱  come hang out with me in Munch ♡\nWe can chat, watch movies or share a cozy call.\nAt the entrance, put @'+i.user.username+' as your inviter.\n'+invite.url);
    return true;
  }
  if(i.commandName==='confession'||id.startsWith('confession_submit')){
@@ -384,6 +384,17 @@ export async function startMunch(client,paused){
  if(!guild)return;
  await tables();
  await query('CREATE TABLE IF NOT EXISTS munch_week(week DATE,user_id TEXT,chat INT DEFAULT 0,voice INT DEFAULT 0,PRIMARY KEY(week,user_id))');
+ try {
+ const infoChannel=find(guild,'info'), infoId=await load('post:info');
+ if(infoChannel&&infoId){
+   const infoMessage=await infoChannel.messages.fetch(infoId).catch(()=>null);
+   if(infoMessage?.author.id===client.user.id){
+     const description='ᙏ̤̫　welcome to Munch ♡\n\n𐙚　a cozy corner for friends, little stories and shared moments.\n\n୨୧　created · <t:'+Math.floor(guild.createdTimestamp/1000)+':D>\n♡　members · '+guild.memberCount+'\n\n𐙚　pick '+link(guild,'roles')+' and '+link(guild,'colors')+'\nᝰ　say hello in '+link(guild,'intros')+' or '+link(guild,'chat')+'\n♪　make a room in '+link(guild,'createroom')+'\n\n“Come as you are. There is a little place for you here.”';
+     await infoMessage.edit({embeds:infoMessage.embeds.map((e,index)=>({...e.toJSON(),...(index===0?{description}:{})})),allowedMentions:{parse:[]}});
+     console.log('[Munch] Info panel refreshed in place');
+   }
+ }
+ } catch(error) {console.error('[Munch info]',error.message);}
  // Preserve past weeks on restart. The leaderboard already filters to the current week.
  const on=(event,fn)=>client.on(event,(x,...args)=>{
    if(!paused(g)&&(x.guild?.id||args[0]?.id)===g)Promise.resolve(fn(x,...args)).catch(console.error);
@@ -406,8 +417,6 @@ export async function startMunch(client,paused){
  }
  on('guildMemberAdd',async m=>{
    if(m.user.bot)return;
-   const log=await staffLog(guild,'members');
-   if(log)await send(log,card('joined','<@'+m.id+'> · account created <t:'+Math.floor(m.user.createdTimestamp/1000)+':R>'));
    joins.push(Date.now());while(joins[0]<Date.now()-60000)joins.shift();
    if(joins.length>=5){raidUntil=Date.now()+900000;await alert(guild,'Join spike · new arrivals need staff review for 15 minutes.')}
    if([25,50,100,200,500].includes(guild.memberCount))await send(find(guild,'welcome'),card('little milestone',guild.memberCount+' members ♡'));

@@ -1,3 +1,4 @@
+import {startInviteTracking} from './services/inviteTracking.js';
 import { startServerHealth } from './services/serverHealth.js';
 import { sweepChatState, skipOverlap } from './services/maintenance.js';
 import { startLauncher } from './ui/party.js';
@@ -589,7 +590,7 @@ async function ensureSavedVoiceConnection(guildId) {
 }
 const guessSessions = new Map();
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.GuildVoiceStates],
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildInvites, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildModeration, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent, GatewayIntentBits.GuildMessageReactions, GatewayIntentBits.GuildVoiceStates],
   partials: [Partials.Message, Partials.Channel, Partials.Reaction]
 });
 
@@ -693,6 +694,7 @@ client.once('ready', async () => {
     console.error('[COMMAND_DEPLOY]', error?.rawError ? JSON.stringify(error.rawError, null, 2) : (error?.stack || error));
   }
   console.log(`Yachiyo is online as ${client.user.tag}`);
+  await startInviteTracking(client);
   await restoreExistingReactionRoles();
   startFirebaseBackups(client);
   startServerHealth(client);
@@ -859,9 +861,9 @@ client.on('tempVoiceControlsRequest', async interaction => {
   return interaction.reply({...tempVoicePanel(channel.id,channel,interaction.user.id),ephemeral:true});
 });
 async function createServerInfoEmbed(guild, info) {
-  const owner=await guild.fetchOwner().catch(()=>null);
+
   const created=Math.floor(guild.createdTimestamp/1000);
-  const embed=new EmbedBuilder().setColor(0xf3a6c7).setTitle(String(info.title ?? '').trim() || guild.name || 'Server Information').setDescription(`${info.description}\n\n₊˚⊹ᰔ **Server Name:** ${guild.name}\n˚. ᵎᵎ **Date Created:** <t:${created}:D>\n⭑.ᐟ **Server Owner:** ${owner ? owner.user.tag : 'Unavailable'}\n⊹ ࣪ ˖ **Members:** ${guild.memberCount.toLocaleString()}\n\n♡ ${info.extra_info}`).setFooter({text:'‎ꫂ᭪݁ Yachiyo • server information'});
+  const embed=new EmbedBuilder().setColor(0xf3a6c7).setTitle(String(info.title ?? '').trim() || guild.name || 'Server Information').setDescription(`${info.description}\n\n₊˚⊹ᰔ **Server Name:** ${guild.name}\n˚. ᵎᵎ **Date Created:** <t:${created}:D>\n⊹ ࣪ ˖ **Members:** ${guild.memberCount.toLocaleString()}\n\n♡ ${info.extra_info || 'A little place to belong, a little warmth to share.'}`).setFooter({text:'‎ꫂ᭪݁ Yachiyo • server information'});
   if(info.banner_url) embed.setImage(info.banner_url);
   return embed;
 }

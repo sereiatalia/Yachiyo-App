@@ -144,7 +144,7 @@ export async function sendAuditLog(client, guild, payload) {
   }
   await recordAudit({ guildId: guild.id, ...payload });
   const settings = (await query('SELECT log_channel_id, audit_channels FROM guild_settings WHERE guild_id=$1', [guild.id])).rows[0] ?? {};
-  const category = payload.eventType === 'moderation.curse_warning' ? 'curse' : payload.eventType === 'message.delete' ? 'message-deleted' : payload.eventType === 'message.edit' ? 'message-edited' : payload.eventType === 'member.leave' ? 'member-leave' : payload.eventType === 'moderation.kick' || (payload.eventType === 'moderation.action' && /completed a kick action/i.test(payload.data?.summary || '')) ? 'kick' : payload.eventType.startsWith('message.') ? 'messages' : payload.eventType.startsWith('member.') ? 'members' : payload.eventType.startsWith('moderation.') ? 'moderation' : payload.eventType.startsWith('confession.') ? 'confessions' : ['role.create','role.delete','channel.create','channel.delete'].includes(payload.eventType) ? 'server' : null;
+  const category = payload.eventType.startsWith('invite.') ? 'alerts' : payload.eventType === 'moderation.curse_warning' ? 'curse' : payload.eventType === 'message.delete' ? 'message-deleted' : payload.eventType === 'message.edit' ? 'message-edited' : payload.eventType === 'member.leave' ? 'member-leave' : payload.eventType === 'moderation.kick' || (payload.eventType === 'moderation.action' && /completed a kick action/i.test(payload.data?.summary || '')) ? 'kick' : payload.eventType.startsWith('message.') ? 'messages' : payload.eventType.startsWith('member.') ? 'members' : payload.eventType.startsWith('moderation.') ? 'moderation' : payload.eventType.startsWith('confession.') ? 'confessions' : ['role.create','role.delete','channel.create','channel.delete'].includes(payload.eventType) ? 'server' : null;
   const channelId = payload.channelId ?? settings.audit_channels?.[category] ?? settings.log_channel_id;
   if (!channelId) return;
   const channel = await client.channels.fetch(channelId).catch(() => null);
@@ -152,7 +152,7 @@ export async function sendAuditLog(client, guild, payload) {
   if (channel?.isTextBased()) {
     const uploaded = payload.eventType === 'message.delete' ? await reuploadDeletedAttachments(payload.data?.attachmentDetails) : { files: [], failedUrls: [] };
     const uploadedDetails = uploaded.files.map(file => ({ name: file.name, contentType: file.contentType, url: file.previewUrl }));
-    const message = { embeds: [formatEvent({ ...payload, data: { ...payload.data, attachmentDetails: uploadedDetails, attachmentUrls: uploaded.failedUrls } })] };
+    const message = { allowedMentions:{parse:[]}, embeds: [formatEvent({ ...payload, data: { ...payload.data, attachmentDetails: uploadedDetails, attachmentUrls: uploaded.failedUrls } })] };
     if (uploaded.files.length) message.files = uploaded.files.map(file => file.attachment);
     // Re-uploading turns deleted media into native Discord attachments: images
     // preview and videos/files render as normal attachments in the audit channel.
